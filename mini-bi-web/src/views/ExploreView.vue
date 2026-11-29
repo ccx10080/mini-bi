@@ -167,11 +167,15 @@
         </a-tabs>
 
         <div class="meta-bar">
-          <span v-if="cacheStats" class="cache-text">
-            Caffeine 缓存：条目={{ cacheStats.estimatedSize }} | 命中={{ cacheStats.hitCount }} |
-            未命中={{ cacheStats.missCount }} | 命中率={{ (cacheStats.hitRate * 100).toFixed(1) }}%
-            · 点击任意指标数值可穿透查明细
-          </span>
+          <a-space wrap size="small">
+            <a-radio-group v-if="activeTab === 'table'" v-model="tableEngine" type="button" size="mini">
+              <a-radio value="vtable">VTable 画布引擎 (原型)</a-radio>
+              <a-radio value="native">原生 DOM 表格</a-radio>
+            </a-radio-group>
+            <span v-if="cacheStats" class="cache-text">
+              Caffeine 缓存：命中={{ cacheStats.hitCount }} | 命中率={{ (cacheStats.hitRate * 100).toFixed(1) }}%
+            </span>
+          </a-space>
           <a-link v-if="lastSql" @click="showSql = !showSql">
             {{ showSql ? '隐藏 SQL' : '查看参数化 SQL' }}
           </a-link>
@@ -180,7 +184,13 @@
         <a-alert v-if="errorMsg" type="warning" style="margin-bottom: 12px">{{ errorMsg }}</a-alert>
 
         <div v-show="activeTab === 'table'">
-          <div v-if="tableResult" class="table-wrap">
+          <VTablePivotRenderer
+            v-if="tableResult && tableEngine === 'vtable'"
+            :table-result="tableResult"
+            :row-dim-labels="state.rows.map((k) => fieldLabel(k))"
+            @cell-click="openDetailModal"
+          />
+          <div v-else-if="tableResult" class="table-wrap">
             <table class="olap-table">
               <thead>
                 <tr v-for="(hRow, rIdx) in tableResult.header" :key="rIdx">
@@ -325,6 +335,7 @@ import { useRoute } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import * as echarts from 'echarts'
 import ShareAssetModal from '@/components/ShareAssetModal.vue'
+import VTablePivotRenderer from '@/components/VTablePivotRenderer.vue'
 import { getSavedUser } from '@/api/http'
 import { getModel, listModels, type SemanticField, type SemanticModel } from '@/api/model'
 import {
@@ -352,6 +363,7 @@ const currentModelId = ref('')
 const currentModel = ref<SemanticModel | null>(null)
 
 const activeTab = ref<'table' | 'chart'>('table')
+const tableEngine = ref<'vtable' | 'native'>('vtable')
 const loading = ref(false)
 const exporting = ref(false)
 const errorMsg = ref('')
