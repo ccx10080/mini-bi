@@ -87,12 +87,12 @@
       </a-form>
     </a-modal>
 
-    <!-- 抽屉：查看数据源物理表及样本预览 -->
-    <a-modal v-model:visible="tablesModalVisible" :title="`物理表列表 — ${activeDs?.ds_name || ''}`" width="760px" :footer="false">
+    <!-- 右侧抽屉：流畅查看数据源物理表及一键建模型 -->
+    <a-drawer v-model:visible="tablesModalVisible" :title="`物理表列表 — ${activeDs?.ds_name || ''}`" :width="520" :footer="false">
       <a-list :data="activeTables" size="small">
         <template #item="{ item }">
           <a-list-item>
-            <span>{{ item }}</span>
+            <code style="background: #f2f5fa; padding: 2px 6px; border-radius: 4px">{{ item }}</code>
             <template #actions>
               <a-link @click="openPreview(item)">预览样本</a-link>
               <a-link @click="goCreateModelWithTable(item)">基于此表建模型</a-link>
@@ -100,7 +100,7 @@
           </a-list-item>
         </template>
       </a-list>
-    </a-modal>
+    </a-drawer>
 
     <a-modal v-model:visible="previewVisible" :title="`样本数据预览（前 50 行）— ${previewTableName}`" width="880px" :footer="false">
       <a-table :columns="previewColumns" :data="previewRows" :pagination="false" size="small" :scroll="{ x: 800, y: 420 }" />

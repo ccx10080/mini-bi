@@ -1,12 +1,16 @@
 :root {
-  --mini-bg: #f2f5fa;
-  --mini-topbar-bg: #edf4ff;
+  --mini-bg: #f3f6fb;
+  --mini-topbar-bg: rgba(237, 244, 255, 0.92);
   --mini-card-bg: #ffffff;
-  --mini-border: #e5e6eb;
+  --mini-border: #e5e8ef;
   --mini-primary: #165dff;
   --mini-primary-soft: #e8f3ff;
+  --mini-metric: #009a29;
+  --mini-metric-soft: #e8ffea;
   --mini-text: #1d2129;
   --mini-muted: #86909c;
+  --mini-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.04);
+  --mini-shadow-md: 0 6px 18px rgba(22, 93, 255, 0.08);
 }
 
 * {
@@ -32,5 +36,36 @@ body,
 .mini-card {
   background: var(--mini-card-bg);
   border: 1px solid var(--mini-border);
-  border-radius: 6px;
+  border-radius: 10px;
+  box-shadow: var(--mini-shadow-sm);
+}
+
+/* 精致细滚动条 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c9cdd4;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #a9aeb8;
+}
+
+/* 路由平滑过渡 */
+.page-fade-enter-active,
+.page-fade-leave-active {
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.page-fade-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.page-fade-leave-to {
+  opacity: 0;
 }

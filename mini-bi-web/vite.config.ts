@@ -21,6 +21,17 @@ export default defineConfig({
   build: {
     // 直接构建到 mini-bi-server 静态资源目录，保持单 JAR 一键交付
     outDir: '../mini-bi-server/src/main/resources/static',
-    emptyOutDir: true
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('@visactor')) return 'vendor-vtable'
+          if (id.includes('echarts') || id.includes('zrender')) return 'vendor-echarts'
+          if (id.includes('@arco-design')) return 'vendor-arco'
+          if (id.includes('node_modules')) return 'vendor-core'
+        }
+      }
+    }
   }
 })

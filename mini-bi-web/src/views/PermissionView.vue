@@ -18,6 +18,15 @@
             <template #role="{ record }">
               <a-tag :color="roleColor(record.role)" size="small">{{ record.role }}</a-tag>
             </template>
+            <template #rls="{ record }">
+              <a-tag v-if="record.role === 'ADMIN'" color="green" size="small">全量数据</a-tag>
+              <a-space v-else-if="userPermsMap[record.user_id]?.length" wrap size="mini">
+                <a-tag v-for="p in userPermsMap[record.user_id]" :key="p.perm_id" color="arcoblue" size="small">
+                  {{ p.col_name }} ∈ [{{ p.allowed_values }}]
+                </a-tag>
+              </a-space>
+              <span v-else style="font-size: 12px; color: #86909c">未配置限制</span>
+            </template>
             <template #enabled="{ record }">
               <a-tag :color="record.enabled ? 'green' : 'gray'" size="small">
                 {{ record.enabled ? '启用' : '禁用' }}
@@ -190,13 +199,22 @@ const permForm = reactive({
 
 const nonAdminUsers = computed(() => users.value.filter((u) => u.role !== 'ADMIN'))
 
+const userPermsMap = computed(() => {
+  const m: Record<string, RowPermissionRecord[]> = {}
+  for (const p of permissions.value) {
+    if (!m[p.user_id]) m[p.user_id] = []
+    m[p.user_id].push(p)
+  }
+  return m
+})
+
 const userCols = [
-  { title: '用户名', dataIndex: 'username', width: 150 },
-  { title: '显示名称', dataIndex: 'display_name', width: 180 },
-  { title: '角色', slotName: 'role', width: 120, align: 'center' as const },
-  { title: '状态', slotName: 'enabled', width: 100, align: 'center' as const },
-  { title: '更新时间', dataIndex: 'updated_at', width: 190 },
-  { title: '操作', slotName: 'actions', width: 140, align: 'center' as const }
+  { title: '用户名', dataIndex: 'username', width: 130 },
+  { title: '显示名称', dataIndex: 'display_name', width: 140 },
+  { title: '角色', slotName: 'role', width: 100, align: 'center' as const },
+  { title: '生效行级权限 (RLS)', slotName: 'rls' },
+  { title: '状态', slotName: 'enabled', width: 85, align: 'center' as const },
+  { title: '操作', slotName: 'actions', width: 120, align: 'center' as const }
 ]
 
 const permCols = [
