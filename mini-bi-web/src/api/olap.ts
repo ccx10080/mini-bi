@@ -132,6 +132,7 @@ export function queryOlapDetail(payload: {
     ok: boolean
     total: number
     columns: string[]
+    columnLabels?: Record<string, string>
     rows: Array<Record<string, unknown>>
     sql: string
     args: unknown[]

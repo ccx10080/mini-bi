@@ -21,8 +21,23 @@
         <div ref="sparkEl" class="kpi-sparkline" />
       </div>
 
-      <!-- 模式 2：ECharts 图表（支持点击触发看板交叉联动筛选） -->
-      <div v-else-if="card.viewType === 'chart'" ref="chartEl" class="chart-canvas" />
+      <!-- 模式 2：ECharts 图表（单击交叉联动、双击下钻、右键下钻/查看明细） -->
+      <div v-else-if="card.viewType === 'chart'" class="chart-wrapper">
+        <div v-if="drillStack.length > 0" class="drill-bar">
+          <div class="drill-crumbs">
+            <span v-for="(step, i) in drillStack" :key="`${step.dimCol}-${i}`" class="drill-crumb">
+              <a class="crumb-link" @click="drillBackTo(i)">{{ step.dimLabel }}: {{ step.valueLabel }}</a>
+              <span class="crumb-sep">›</span>
+            </span>
+            <span class="crumb-cur">{{ activeDimLabel }}</span>
+          </div>
+          <a-space size="mini">
+            <a-button size="mini" type="text" @click="drillUp">↑ 上一层</a-button>
+            <a-button size="mini" type="text" @click="resetDrill">↺ 重置</a-button>
+          </a-space>
+        </div>
+        <div ref="chartEl" class="chart-canvas" @contextmenu.prevent />
+      </div>
 
       <!-- 模式 3：交叉表（支持行内小计 + 条件格式正负红绿着色） -->
       <div v-else class="table-wrap">
@@ -59,6 +74,8 @@
                     { 'sum-cell': isGrandTotalRow(row), 'group-sum-cell': isGroupSubtotalRow(row) },
                     condClass(cell.value)
                   ]"
+                  title="点击查看底层明细"
+                  @click="onPivotCellDetail(cell)"
                 >
                   {{ cell.value }}
                 </td>
@@ -69,14 +86,38 @@
         <a-empty v-else description="暂无数据" />
       </div>
     </a-spin>
+
+    <ChartContextMenu
+      :visible="ctxMenu.visible"
+      :x="ctxMenu.x"
+      :y="ctxMenu.y"
+      :dim-label="ctxMenu.dimLabel"
+      :value-label="ctxMenu.valueLabel"
+      :targets="ctxMenu.targets"
+      :show-cross-filter="true"
+      @close="ctxMenu.visible = false"
+      @drill="handleCtxDrill"
+      @cross-filter="handleCtxCrossFilter"
+      @detail="handleCtxDetail"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import * as echarts from 'echarts'
+import ChartContextMenu from '@/components/ChartContextMenu.vue'
+import type { DrillDetailRequest } from '@/components/DetailDrillDrawer.vue'
 import type { DashboardCardConfig } from '@/api/dashboard'
+import type { SemanticField } from '@/api/model'
 import { queryOlapChart, queryOlapTable, type DataCell, type OlapTableResult } from '@/api/olap'
+import {
+  getDimLabel,
+  getModelDimensionsCached,
+  resolveDrillTargets,
+  type DrillStep,
+  type DrillTargetOption
+} from '@/utils/drillHierarchy'
 
 export interface CrossFilterPayload {
   sourceCardId: string
@@ -95,6 +136,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'cross-filter', payload: CrossFilterPayload): void
+  (e: 'drill-detail', payload: DrillDetailRequest): void
 }>()
 
 const loading = ref(false)
@@ -106,6 +148,23 @@ const sparkEl = ref<HTMLElement | null>(null)
 const kpiDisplayVal = ref('-')
 const kpiMomPct = ref<number | null>(null)
 
+// 图表层级下钻状态
+const modelDims = ref<SemanticField[]>([])
+const drillStack = ref<DrillStep[]>([])
+const drilledDim = ref<string | null>(null)
+
+// 右键菜单状态
+const ctxMenu = reactive({
+  visible: false,
+  x: 0,
+  y: 0,
+  dimCol: '',
+  dimLabel: '',
+  rawKey: '',
+  valueLabel: '',
+  targets: [] as DrillTargetOption[]
+})
+
 let chartInstance: echarts.ECharts | null = null
 let sparkInstance: echarts.ECharts | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -113,6 +172,9 @@ let fetchSeq = 0
 let lastChartXKeys: string[] = []
 
 const palette = ['#165DFF', '#3491FA', '#14C9C9', '#722ED1', '#F7BA1E']
+
+const activeXDim = computed(() => drilledDim.value || props.card.query?.xDim || '')
+const activeDimLabel = computed(() => getDimLabel(activeXDim.value, modelDims.value))
 
 function isGrandTotalRow(row: DataCell[]) {
   return row.some((c) => c.isRow && c.nodeType === 'none' && c.level === 0)
@@ -136,11 +198,110 @@ function mergeFilters(baseFilters?: Record<string, string[]>): Record<string, st
       if (Array.isArray(v) && v.length > 0) merged[k] = [...v]
     }
   }
+  // 叠加当前图表的层级下钻条件
+  for (const step of drillStack.value) {
+    merged[step.dimCol] = [step.value]
+  }
   // 交叉联动仅过滤“非发起源”的其余卡片
   if (props.crossFilter && props.crossFilter.sourceCardId !== props.card.cardId) {
     merged[props.crossFilter.dimCol] = [props.crossFilter.value]
   }
   return merged
+}
+
+function extractPoint(params: any): { dimCol: string; rawKey: string; label: string } | null {
+  const dimCol = activeXDim.value
+  if (!dimCol) return null
+  const label = String(params.name || '')
+  const rawKey =
+    params.data && typeof params.data === 'object' && params.data.key
+      ? String(params.data.key)
+      : (lastChartXKeys[params.dataIndex] || label)
+  if (!rawKey) return null
+  return { dimCol, rawKey, label: label || rawKey }
+}
+
+function drillInto(dimCol: string, rawKey: string, valueLabel: string, targetCol: string) {
+  drillStack.value.push({
+    dimCol,
+    dimLabel: getDimLabel(dimCol, modelDims.value),
+    value: rawKey,
+    valueLabel
+  })
+  drilledDim.value = targetCol
+  fetchData()
+}
+
+function drillUp() {
+  if (drillStack.value.length === 0) return
+  const last = drillStack.value.pop()!
+  drilledDim.value = drillStack.value.length === 0 ? null : last.dimCol
+  fetchData()
+}
+
+function drillBackTo(index: number) {
+  const target = drillStack.value[index]
+  if (!target) return
+  drillStack.value = drillStack.value.slice(0, index)
+  drilledDim.value = index === 0 ? null : target.dimCol
+  fetchData()
+}
+
+function resetDrill() {
+  drillStack.value = []
+  drilledDim.value = null
+  fetchData()
+}
+
+function handleCtxDrill(targetCol: string) {
+  drillInto(ctxMenu.dimCol, ctxMenu.rawKey, ctxMenu.valueLabel, targetCol)
+}
+
+function handleCtxCrossFilter() {
+  emit('cross-filter', {
+    sourceCardId: props.card.cardId,
+    dimCol: ctxMenu.dimCol,
+    value: ctxMenu.rawKey,
+    label: ctxMenu.valueLabel
+  })
+}
+
+function handleCtxDetail() {
+  const q = props.card.query || {}
+  const pms: Record<string, string> = {}
+  const pmsLabels: Record<string, string> = {}
+  for (const step of drillStack.value) {
+    pms[step.dimCol] = step.value
+    pmsLabels[step.dimCol] = step.valueLabel
+  }
+  pms[ctxMenu.dimCol] = ctxMenu.rawKey
+  pmsLabels[ctxMenu.dimCol] = ctxMenu.valueLabel
+
+  const effStart = props.startMonth !== undefined ? props.startMonth : (q.startMonth || '')
+  const effEnd = props.endMonth !== undefined ? props.endMonth : (q.endMonth || '')
+  emit('drill-detail', {
+    title: `${props.card.title} — ${ctxMenu.valueLabel} 底层明细`,
+    modelId: props.card.modelId,
+    pms,
+    pmsLabels,
+    startMonth: effStart,
+    endMonth: effEnd,
+    dimFilters: mergeFilters(q.dimFilters)
+  })
+}
+
+function onPivotCellDetail(cell: DataCell) {
+  const q = props.card.query || {}
+  const effStart = props.startMonth !== undefined ? props.startMonth : (q.startMonth || '')
+  const effEnd = props.endMonth !== undefined ? props.endMonth : (q.endMonth || '')
+  emit('drill-detail', {
+    title: `${props.card.title} — 单元格底层明细`,
+    modelId: props.card.modelId,
+    pms: cell.pms || {},
+    startMonth: effStart,
+    endMonth: effEnd,
+    dimFilters: mergeFilters(q.dimFilters)
+  })
 }
 
 async function fetchData() {
@@ -215,11 +376,17 @@ async function fetchData() {
         sparkInstance.resize()
       }
     } else if (props.card.viewType === 'chart') {
+      if (modelDims.value.length === 0) {
+        modelDims.value = await getModelDimensionsCached(props.card.modelId)
+      }
+      const effXDim = activeXDim.value
+      const effSeriesDim = drillStack.value.length > 0 && q.seriesDim === effXDim ? 'none' : (q.seriesDim || 'none')
+
       const res = await queryOlapChart({
         modelId: props.card.modelId,
         chartType: q.chartType || 'line',
-        xDim: q.xDim || '',
-        seriesDim: q.seriesDim || 'none',
+        xDim: effXDim,
+        seriesDim: effSeriesDim,
         kpi: q.kpi || '',
         startMonth: effStart,
         endMonth: effEnd,
@@ -234,21 +401,46 @@ async function fetchData() {
         if (!chartInstance) {
           chartInstance = echarts.init(chartEl.value)
           chartInstance.on('click', (params: any) => {
-            const dimCol = q.xDim
-            if (!dimCol) return
-            const label = String(params.name || '')
-            const rawKey =
-              params.data && typeof params.data === 'object' && params.data.key
-                ? String(params.data.key)
-                : (lastChartXKeys[params.dataIndex] || label)
-            if (rawKey) {
+            const pt = extractPoint(params)
+            if (pt) {
               emit('cross-filter', {
                 sourceCardId: props.card.cardId,
-                dimCol,
-                value: rawKey,
-                label: label || rawKey
+                dimCol: pt.dimCol,
+                value: pt.rawKey,
+                label: pt.label
               })
             }
+          })
+          chartInstance.on('dblclick', (params: any) => {
+            const pt = extractPoint(params)
+            if (!pt) return
+            const { recommended } = resolveDrillTargets(
+              pt.dimCol,
+              drillStack.value.map((s) => s.dimCol),
+              modelDims.value
+            )
+            if (recommended) {
+              drillInto(pt.dimCol, pt.rawKey, pt.label, recommended.colName)
+            }
+          })
+          chartInstance.on('contextmenu', (params: any) => {
+            const ev = params.event?.event as MouseEvent | undefined
+            if (ev) ev.preventDefault()
+            const pt = extractPoint(params)
+            if (!pt) return
+            const { options } = resolveDrillTargets(
+              pt.dimCol,
+              drillStack.value.map((s) => s.dimCol),
+              modelDims.value
+            )
+            ctxMenu.dimCol = pt.dimCol
+            ctxMenu.dimLabel = getDimLabel(pt.dimCol, modelDims.value)
+            ctxMenu.rawKey = pt.rawKey
+            ctxMenu.valueLabel = pt.label
+            ctxMenu.targets = options
+            ctxMenu.x = ev ? ev.clientX : 200
+            ctxMenu.y = ev ? ev.clientY : 200
+            ctxMenu.visible = true
           })
           if (typeof ResizeObserver !== 'undefined') {
             resizeObserver = new ResizeObserver(() => chartInstance?.resize())
@@ -285,6 +477,14 @@ async function fetchData() {
     }
   }
 }
+
+watch(
+  () => props.card.cardId,
+  () => {
+    drillStack.value = []
+    drilledDim.value = null
+  }
+)
 
 watch(
   () => [props.refreshTick, props.card.cardId, props.crossFilter?.dimCol, props.crossFilter?.value, props.crossFilter?.sourceCardId],
@@ -342,6 +542,53 @@ onUnmounted(() => {
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+.chart-wrapper {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.drill-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  margin-bottom: 6px;
+  border-radius: 6px;
+  background: #f2f7ff;
+  border: 1px solid #bedaff;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.drill-crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.crumb-link {
+  color: #165dff;
+  cursor: pointer;
+}
+
+.crumb-link:hover {
+  text-decoration: underline;
+}
+
+.crumb-sep {
+  color: #86909c;
+  margin-left: 3px;
+}
+
+.crumb-cur {
+  font-weight: 600;
+  color: #1d2129;
 }
 
 .kpi-visual {
@@ -436,6 +683,11 @@ onUnmounted(() => {
 
 .mini-olap-table td.kpi-cell {
   text-align: right;
+  cursor: pointer;
+}
+
+.mini-olap-table td.kpi-cell:hover {
+  background: #fef9c3;
 }
 
 .mini-olap-table td.sum-cell {

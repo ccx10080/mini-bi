@@ -112,7 +112,7 @@
       编辑画布：按住卡片标题栏可自由拖拽换位，拖动卡片右侧、底部或右下角手柄可自由缩放尺寸，完成后点击「保存看板」。
     </div>
     <div v-else-if="!editMode && layout.cards.length > 0" class="cross-hint">
-      提示：点击任意柱状图、饼图或折线图中的数据点，即可触发全屏图表交叉联动筛选。
+      提示：单击图表数据点触发跨卡片联动筛选，双击数据点按层级下钻，右键可选择下钻维度或查看底层明细抽屉。
     </div>
 
     <!-- 12 列自由拖拽与边角缩放栅格画布 -->
@@ -133,6 +133,7 @@
           :refresh-tick="refreshTick"
           :cross-filter="crossFilter"
           @cross-filter="onCardCrossFilter"
+          @drill-detail="openDetailDrawer"
         />
       </template>
     </DashboardGridCanvas>
@@ -210,6 +211,9 @@
       </a-form>
     </a-modal>
 
+    <!-- 右侧抽屉：底层明细钻取（Drillthrough） -->
+    <DetailDrillDrawer v-model:visible="detailDrawerVisible" :request="detailDrawerReq" />
+
     <ShareAssetModal
       v-model:visible="shareVisible"
       asset-type="DASHBOARD"
@@ -224,6 +228,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import DashboardGridCanvas from '@/components/DashboardGridCanvas.vue'
+import DetailDrillDrawer, { type DrillDetailRequest } from '@/components/DetailDrillDrawer.vue'
 import { ensureCardCoordinates } from '@/utils/gridLayout'
 import ReportCardRenderer, { type CrossFilterPayload } from '@/components/ReportCardRenderer.vue'
 import ShareAssetModal from '@/components/ShareAssetModal.vue'
@@ -255,6 +260,8 @@ const refreshTick = ref(0)
 const shareVisible = ref(false)
 const crossFilter = ref<CrossFilterPayload | null>(null)
 const gridRef = ref<InstanceType<typeof DashboardGridCanvas> | null>(null)
+const detailDrawerVisible = ref(false)
+const detailDrawerReq = ref<DrillDetailRequest | null>(null)
 
 const addCardDrawerVisible = ref(false)
 const savedReports = ref<SavedReportSummary[]>([])
@@ -292,6 +299,11 @@ const filteredReports = computed(() => {
   if (!kw) return savedReports.value
   return savedReports.value.filter((r) => r.report_name.toLowerCase().includes(kw))
 })
+
+function openDetailDrawer(req: DrillDetailRequest) {
+  detailDrawerReq.value = req
+  detailDrawerVisible.value = true
+}
 
 function compactGrid() {
   gridRef.value?.compact()

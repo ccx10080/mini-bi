@@ -312,10 +312,23 @@ public class OlapQueryController {
                 }
             }
 
+            Map<String, String> columnLabels = new LinkedHashMap<>();
+            if (model.get("fields") instanceof List) {
+                for (Object o : (List<?>) model.get("fields")) {
+                    if (o instanceof Map) {
+                        Map<?, ?> f = (Map<?, ?>) o;
+                        String cn = strOr(f.get("colName"), "");
+                        String lb = strOr(f.get("label"), cn);
+                        if (!cn.isEmpty()) columnLabels.put(cn, lb.isEmpty() ? cn : lb);
+                    }
+                }
+            }
+
             Map<String, Object> resp = new LinkedHashMap<>();
             resp.put("ok", true);
             resp.put("total", total);
             resp.put("columns", columns);
+            resp.put("columnLabels", columnLabels);
             resp.put("rows", rows);
             resp.put("sql", dataSql);
             resp.put("args", args);

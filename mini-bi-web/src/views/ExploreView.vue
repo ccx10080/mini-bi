@@ -240,7 +240,7 @@
               </a-radio-group>
 
               <template v-else>
-                <a-select v-model="chartState.xDim" size="mini" style="width: 118px" placeholder="横轴" @change="runChart">
+                <a-select v-model="chartState.xDim" size="mini" style="width: 118px" placeholder="横轴" @change="onManualChartDimChange">
                   <a-option v-for="d in modelDimensions" :key="d.colName" :value="d.colName">{{ d.label }}</a-option>
                 </a-select>
                 <a-select v-model="chartState.seriesDim" size="mini" style="width: 118px" placeholder="图例" @change="runChart">
@@ -329,9 +329,25 @@
               <a-empty v-else description="点击或拖拽左侧维度与指标即可即时分析" />
             </div>
 
-            <!-- 图表 -->
+            <!-- 图表（支持双击层级下钻与右键查看底层明细） -->
             <div v-show="viewMode !== 'table'">
-              <div ref="chartEl" class="chart-box" />
+              <div v-if="chartDrillStack.length > 0" class="drill-bar">
+                <div class="drill-crumbs">
+                  <span v-for="(step, i) in chartDrillStack" :key="`${step.dimCol}-${i}`">
+                    <a class="crumb-link" @click="drillExploreBackTo(i)">{{ step.dimLabel }}: {{ step.valueLabel }}</a>
+                    <span class="crumb-sep">›</span>
+                  </span>
+                  <span class="crumb-cur">{{ fieldLabel(activeChartXDim) }}</span>
+                </div>
+                <a-space size="mini">
+                  <a-button size="mini" type="text" @click="drillExploreUp">↑ 上一层</a-button>
+                  <a-button size="mini" type="text" @click="resetExploreDrill">↺ 重置层级</a-button>
+                </a-space>
+              </div>
+              <div ref="chartEl" class="chart-box" @contextmenu.prevent />
+              <div class="chart-drill-hint">
+                提示：双击图表数据点可按层级下钻，右键可指定下钻维度或打开底层明细抽屉。
+              </div>
             </div>
           </a-spin>
 
@@ -363,28 +379,22 @@
       </a-spin>
     </a-modal>
 
-    <!-- 弹窗：单元格明细穿透 -->
-    <a-modal v-model:visible="detailVisible" title="单元格明细穿透" width="920px" :footer="false">
-      <div class="detail-tags">
-        <a-space wrap>
-          <span style="font-size: 12px; color: #86909c">切片条件：</span>
-          <a-tag v-for="(v, k) in detailPms" :key="k" color="arcoblue" size="small">
-            {{ fieldLabel(String(k)) }} = {{ v }}
-          </a-tag>
-          <span style="font-size: 12px; color: #86909c">共 {{ detailTotal }} 条原始记录</span>
-        </a-space>
-      </div>
-      <a-table
-        :columns="detailColumns"
-        :data="detailRows"
-        :loading="detailLoading"
-        :pagination="{ current: detailPage, pageSize: 20, total: detailTotal, showTotal: true }"
-        size="small"
-        :scroll="{ x: 840, y: 380 }"
-        @page-change="onDetailPageChange"
-      />
-      <pre v-if="detailSql" class="sql-preview" style="margin-top: 10px">{{ detailSql }}&#10;Args: {{ JSON.stringify(detailArgs) }}</pre>
-    </a-modal>
+    <!-- 抽屉：单元格 / 图表底层明细钻取（Drillthrough） -->
+    <DetailDrillDrawer v-model:visible="detailVisible" :request="detailReq" />
+
+    <!-- 右键菜单：图表下钻与查看底层明细 -->
+    <ChartContextMenu
+      :visible="exploreCtxMenu.visible"
+      :x="exploreCtxMenu.x"
+      :y="exploreCtxMenu.y"
+      :dim-label="exploreCtxMenu.dimLabel"
+      :value-label="exploreCtxMenu.valueLabel"
+      :targets="exploreCtxMenu.targets"
+      :show-cross-filter="false"
+      @close="exploreCtxMenu.visible = false"
+      @drill="handleExploreCtxDrill"
+      @detail="handleExploreCtxDetail"
+    />
 
     <!-- 弹窗：保存报表 -->
     <a-modal v-model:visible="saveModalVisible" title="保存分析报表" ok-text="保存" @ok="handleSaveReport">
@@ -423,10 +433,13 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import { useRoute } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import * as echarts from 'echarts'
+import ChartContextMenu from '@/components/ChartContextMenu.vue'
+import DetailDrillDrawer, { type DrillDetailRequest } from '@/components/DetailDrillDrawer.vue'
 import ShareAssetModal from '@/components/ShareAssetModal.vue'
 import VTablePivotRenderer from '@/components/VTablePivotRenderer.vue'
 import { getSavedUser } from '@/api/http'
 import { getModel, listModels, type SemanticField, type SemanticModel } from '@/api/model'
+import { resolveDrillTargets, type DrillStep, type DrillTargetOption } from '@/utils/drillHierarchy'
 import {
   deleteReport,
   exportOlapCsv,
@@ -435,7 +448,6 @@ import {
   getReport,
   listReports,
   queryOlapChart,
-  queryOlapDetail,
   queryOlapTable,
   saveReport,
   type CacheStats,
@@ -475,16 +487,23 @@ const loadingEnumVals = ref(false)
 const enumOptions = ref<Array<{ value: string; label: string }>>([])
 const tempFilterVals = ref<string[]>([])
 
-// 明细穿透
+// 明细抽屉穿透
 const detailVisible = ref(false)
-const detailLoading = ref(false)
-const detailPms = ref<Record<string, string>>({})
-const detailPage = ref(1)
-const detailTotal = ref(0)
-const detailColumns = ref<Array<{ title: string; dataIndex: string }>>([])
-const detailRows = ref<Array<Record<string, unknown>>>([])
-const detailSql = ref('')
-const detailArgs = ref<unknown[]>([])
+const detailReq = ref<DrillDetailRequest | null>(null)
+
+// 图表层级下钻与右键菜单
+const chartDrillStack = ref<DrillStep[]>([])
+const chartDrilledDim = ref<string | null>(null)
+const exploreCtxMenu = reactive({
+  visible: false,
+  x: 0,
+  y: 0,
+  dimCol: '',
+  dimLabel: '',
+  rawKey: '',
+  valueLabel: '',
+  targets: [] as DrillTargetOption[]
+})
 
 // 报表保存与分享
 const currentReportId = ref('')
@@ -498,6 +517,7 @@ const savedReports = ref<SavedReportSummary[]>([])
 
 const chartEl = ref<HTMLElement | null>(null)
 let chartInstance: echarts.ECharts | null = null
+let lastExploreChartXKeys: string[] = []
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let suppressAutoWatch = false
 
@@ -829,26 +849,149 @@ async function runTable() {
   }
 }
 
+const activeChartXDim = computed(() => chartDrilledDim.value || chartState.xDim)
+
+function onManualChartDimChange() {
+  chartDrillStack.value = []
+  chartDrilledDim.value = null
+  runChart()
+}
+
+function extractExplorePoint(params: any): { dimCol: string; rawKey: string; label: string } | null {
+  const dimCol = activeChartXDim.value
+  if (!dimCol) return null
+  const label = String(params.name || '')
+  const rawKey =
+    params.data && typeof params.data === 'object' && params.data.key
+      ? String(params.data.key)
+      : (lastExploreChartXKeys[params.dataIndex] || label)
+  if (!rawKey) return null
+  return { dimCol, rawKey, label: label || rawKey }
+}
+
+function drillExploreInto(dimCol: string, rawKey: string, valueLabel: string, targetCol: string) {
+  chartDrillStack.value.push({
+    dimCol,
+    dimLabel: fieldLabel(dimCol),
+    value: rawKey,
+    valueLabel
+  })
+  chartDrilledDim.value = targetCol
+  runChart()
+}
+
+function drillExploreUp() {
+  if (chartDrillStack.value.length === 0) return
+  const last = chartDrillStack.value.pop()!
+  chartDrilledDim.value = chartDrillStack.value.length === 0 ? null : last.dimCol
+  runChart()
+}
+
+function drillExploreBackTo(index: number) {
+  const target = chartDrillStack.value[index]
+  if (!target) return
+  chartDrillStack.value = chartDrillStack.value.slice(0, index)
+  chartDrilledDim.value = index === 0 ? null : target.dimCol
+  runChart()
+}
+
+function resetExploreDrill() {
+  chartDrillStack.value = []
+  chartDrilledDim.value = null
+  runChart()
+}
+
+function handleExploreCtxDrill(targetCol: string) {
+  drillExploreInto(exploreCtxMenu.dimCol, exploreCtxMenu.rawKey, exploreCtxMenu.valueLabel, targetCol)
+}
+
+function handleExploreCtxDetail() {
+  const pms: Record<string, string> = {}
+  const pmsLabels: Record<string, string> = {}
+  for (const step of chartDrillStack.value) {
+    pms[step.dimCol] = step.value
+    pmsLabels[step.dimCol] = step.valueLabel
+  }
+  pms[exploreCtxMenu.dimCol] = exploreCtxMenu.rawKey
+  pmsLabels[exploreCtxMenu.dimCol] = exploreCtxMenu.valueLabel
+
+  detailReq.value = {
+    title: `${exploreCtxMenu.dimLabel}：${exploreCtxMenu.valueLabel} 底层明细`,
+    modelId: currentModelId.value,
+    pms,
+    pmsLabels,
+    startMonth: state.startMonth,
+    endMonth: state.endMonth,
+    dimFilters: state.dimFilters
+  }
+  detailVisible.value = true
+}
+
 async function runChart() {
   if (!currentModelId.value) return
   const seq = ++querySeq
   loading.value = true
   errorMsg.value = ''
   try {
+    const mergedFilters: Record<string, string[]> = { ...state.dimFilters }
+    for (const step of chartDrillStack.value) {
+      mergedFilters[step.dimCol] = [step.value]
+    }
+    const effXDim = activeChartXDim.value
+    const effSeriesDim = chartDrillStack.value.length > 0 && chartState.seriesDim === effXDim ? 'none' : chartState.seriesDim
+
     const res = await queryOlapChart({
       modelId: currentModelId.value,
-      ...chartState,
+      chartType: chartState.chartType,
+      xDim: effXDim,
+      seriesDim: effSeriesDim,
+      kpi: chartState.kpi,
       startMonth: state.startMonth,
       endMonth: state.endMonth,
-      dimFilters: state.dimFilters
+      dimFilters: mergedFilters
     })
     if (seq !== querySeq) return
     lastSql.value = res.sql
     lastArgs.value = res.args
+    const chartOpt = res.chart as Record<string, any>
+    lastExploreChartXKeys = Array.isArray(chartOpt?.xAxis?.keys) ? chartOpt.xAxis.keys : []
     await nextTick()
     if (chartEl.value) {
-      if (!chartInstance) chartInstance = echarts.init(chartEl.value)
-      chartInstance.setOption({ color: ['#165DFF', '#3491FA', '#14C9C9', '#722ED1', '#F7BA1E'], ...res.chart }, true)
+      if (!chartInstance) {
+        chartInstance = echarts.init(chartEl.value)
+        chartInstance.on('dblclick', (params: any) => {
+          const pt = extractExplorePoint(params)
+          if (!pt) return
+          const { recommended } = resolveDrillTargets(
+            pt.dimCol,
+            chartDrillStack.value.map((s) => s.dimCol),
+            modelDimensions.value
+          )
+          if (recommended) {
+            drillExploreInto(pt.dimCol, pt.rawKey, pt.label, recommended.colName)
+          }
+        })
+        chartInstance.on('contextmenu', (params: any) => {
+          const ev = params.event?.event as MouseEvent | undefined
+          if (ev) ev.preventDefault()
+          const pt = extractExplorePoint(params)
+          if (!pt) return
+          const { options } = resolveDrillTargets(
+            pt.dimCol,
+            chartDrillStack.value.map((s) => s.dimCol),
+            modelDimensions.value
+          )
+          exploreCtxMenu.dimCol = pt.dimCol
+          exploreCtxMenu.dimLabel = fieldLabel(pt.dimCol)
+          exploreCtxMenu.rawKey = pt.rawKey
+          exploreCtxMenu.valueLabel = pt.label
+          exploreCtxMenu.targets = options
+          exploreCtxMenu.x = ev ? ev.clientX : 200
+          exploreCtxMenu.y = ev ? ev.clientY : 200
+          exploreCtxMenu.visible = true
+        })
+      }
+      chartInstance.setOption({ color: ['#165DFF', '#3491FA', '#14C9C9', '#722ED1', '#F7BA1E'], ...chartOpt }, true)
       chartInstance.resize()
     }
     await refreshCache()
@@ -864,40 +1007,16 @@ function runActive() {
   return viewMode.value === 'table' ? runTable() : runChart()
 }
 
-async function openDetailModal(cell: DataCell) {
-  detailPms.value = cell.pms || {}
-  detailPage.value = 1
-  detailVisible.value = true
-  await loadDetailPage(1)
-}
-
-async function onDetailPageChange(page: number) {
-  detailPage.value = page
-  await loadDetailPage(page)
-}
-
-async function loadDetailPage(page: number) {
-  detailLoading.value = true
-  try {
-    const res = await queryOlapDetail({
-      modelId: currentModelId.value,
-      pms: detailPms.value,
-      startMonth: state.startMonth,
-      endMonth: state.endMonth,
-      dimFilters: state.dimFilters,
-      page,
-      pageSize: 20
-    })
-    detailTotal.value = res.total
-    detailColumns.value = res.columns.map((c) => ({ title: fieldLabel(c), dataIndex: c }))
-    detailRows.value = res.rows
-    detailSql.value = res.sql
-    detailArgs.value = res.args
-  } catch (e: unknown) {
-    Message.error((e as Error).message)
-  } finally {
-    detailLoading.value = false
+function openDetailModal(cell: DataCell) {
+  detailReq.value = {
+    title: '单元格底层明细穿透',
+    modelId: currentModelId.value,
+    pms: cell.pms || {},
+    startMonth: state.startMonth,
+    endMonth: state.endMonth,
+    dimFilters: state.dimFilters
   }
+  detailVisible.value = true
 }
 
 async function handleExportCsv() {
@@ -1332,9 +1451,54 @@ onUnmounted(() => {
   color: #165dff;
 }
 
+.drill-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  background: #f2f7ff;
+  border: 1px solid #bedaff;
+  font-size: 12px;
+}
+
+.drill-crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.crumb-link {
+  color: #165dff;
+  cursor: pointer;
+}
+
+.crumb-link:hover {
+  text-decoration: underline;
+}
+
+.crumb-sep {
+  color: #86909c;
+  margin-left: 3px;
+}
+
+.crumb-cur {
+  font-weight: 600;
+  color: #1d2129;
+}
+
 .chart-box {
   width: 100%;
   height: 460px;
+}
+
+.chart-drill-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--mini-muted);
 }
 
 .sql-preview {
