@@ -125,6 +125,7 @@ public class ChartResultBuilder {
         legend.put("data", legendData);
 
         Map<String, Object> xAxis = OlapChartResult.axisMap("category", xDim == null ? null : xDim.getDimDesc(), xCategories);
+        xAxis.put("keys", xKeys);
         Map<String, Object> yAxis = OlapChartResult.axisMap("value", kpi.getDisplayDesc(), null);
 
         return new OlapChartResult(tooltip, legend, xAxis, yAxis, seriesList);

@@ -44,6 +44,13 @@ public class DashboardRepository {
             return;
         }
 
+        Map<String, Object> k1 = card("card_kpi_sales", "累计销售额", "kpi", 4, MetaRepository.DEFAULT_DSET_ID,
+                Map.of("kpi", "amount", "trendDim", "ym", "unit", "万元"));
+        Map<String, Object> k2 = card("card_kpi_qty", "累计销量", "kpi", 4, MetaRepository.DEFAULT_DSET_ID,
+                Map.of("kpi", "qty", "trendDim", "ym", "unit", "件"));
+        Map<String, Object> k3 = card("card_kpi_east", "重点品类销售额（电子产品）", "kpi", 4, MetaRepository.DEFAULT_DSET_ID,
+                Map.of("kpi", "amount", "trendDim", "ym", "unit", "万元", "dimFilters", Map.of("cat_id", List.of("C1"))));
+
         Map<String, Object> c1 = card("card_trend", "月度区域销售趋势", "chart", 8, MetaRepository.DEFAULT_DSET_ID,
                 Map.of("chartType", "line", "xDim", "ym", "seriesDim", "region_id", "kpi", "amount"));
         Map<String, Object> c2 = card("card_pie", "品类销售占比", "chart", 4, MetaRepository.DEFAULT_DSET_ID,
@@ -67,7 +74,7 @@ public class DashboardRepository {
         payload.put("layout", Map.of(
                 "startMonth", "202501",
                 "endMonth", "202506",
-                "cards", Arrays.asList(c1, c2, c3, c4)
+                "cards", Arrays.asList(k1, k2, k3, c1, c2, c3, c4)
         ));
         saveDashboard(payload);
     }

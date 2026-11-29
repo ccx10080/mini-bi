@@ -7,19 +7,21 @@
           <a-radio value="tree">树形折叠模式</a-radio>
         </a-radio-group>
 
+        <a-checkbox v-model="enableCondFormat" style="font-size: 12px">条件格式与热力色阶</a-checkbox>
+
         <a-button
           size="mini"
           :type="stressMode ? 'primary' : 'outline'"
           @click="toggleStressMode"
         >
-          {{ stressMode ? '退出 10,000 行压测' : '万级行虚拟滚动压测 (10,000 行)' }}
+          {{ stressMode ? '退出 10,000 行压测' : '万级行压测 (10,000 行)' }}
         </a-button>
 
         <a-tag color="arcoblue" size="small">
-          {{ renderedRowCount.toLocaleString() }} 行 · 渲染耗时 {{ renderMs }} ms
+          {{ renderedRowCount.toLocaleString() }} 行 · {{ renderMs }} ms
         </a-tag>
         <span class="vtable-tip">
-          支持表头边线拖拽调列宽 · 左侧行维冻结 · 框选 Ctrl+C 复制 · 点击指标穿透查明细
+          拖拽表头调列宽 · 框选 Ctrl+C 复制 · 点击指标穿透明细
         </span>
       </a-space>
     </div>
@@ -44,6 +46,7 @@ const emit = defineEmits<{
 
 const containerEl = ref<HTMLElement | null>(null)
 const displayMode = ref<'flat' | 'tree'>('flat')
+const enableCondFormat = ref(true)
 const stressMode = ref(false)
 const renderedRowCount = ref(0)
 const renderMs = ref(0)
@@ -62,19 +65,26 @@ function toggleStressMode() {
   stressMode.value = !stressMode.value
 }
 
-/**
- * 将 OlapTableResult.header[][]（多级合并列头）转换为 VTable 嵌套 columns 结构。
- */
-function buildKpiColumns(header: HeaderCell[][]): { columns: any[]; leafKeys: string[] } {
+function parseNumeric(val: unknown): number | null {
+  if (val == null) return null
+  const s = String(val).replace(/[,%\s]/g, '')
+  if (!s || s === '-') return null
+  const n = Number(s)
+  return Number.isNaN(n) ? null : n
+}
+
+function buildKpiColumns(
+  header: HeaderCell[][],
+  colMaxMap: Record<string, number>
+): { columns: any[]; leafKeys: string[]; leafTitles: Record<string, string> } {
   const leafKeys: string[] = []
+  const leafTitles: Record<string, string> = {}
   if (!header || header.length === 0) {
-    return { columns: [], leafKeys }
+    return { columns: [], leafKeys, leafTitles }
   }
 
-  // 把每一层 HeaderCell 按列跨度展开成定位节点，再按区间递归组装树
   const levels: Array<Array<{ cell: HeaderCell; start: number; end: number }>> = []
   const rowCount = header.length
-  // 记录被上层 rowSpan 占用的格子
   const occupied: Set<string> = new Set()
 
   for (let r = 0; r < rowCount; r++) {
@@ -95,15 +105,35 @@ function buildKpiColumns(header: HeaderCell[][]): { columns: any[]; leafKeys: st
     levels.push(levelNodes)
   }
 
-  const cellStyle = (args: any) => {
-    const rec = args.table?.getRecordByCell(args.col, args.row) as FlatRowRecord | undefined
-    if (rec?.__rowKind === 'grand') {
-      return { bgColor: '#e8f3ff', fontWeight: 'bold', color: '#1d2129', textAlign: 'right' }
+  function makeCellStyle(colKey: string, colTitle: string) {
+    const isGrowthCol = colTitle.includes('环比') || colTitle.includes('同比') || colTitle.includes('增减')
+    const isRankOrShare = colTitle.includes('排名') || colTitle.includes('占比')
+    return (args: any) => {
+      const rec = args.table?.getRecordByCell(args.col, args.row) as FlatRowRecord | undefined
+      if (rec?.__rowKind === 'grand') {
+        return { bgColor: '#e8f3ff', fontWeight: 'bold', color: '#1d2129', textAlign: 'right' }
+      }
+      if (rec?.__rowKind === 'group') {
+        return { bgColor: '#f2f7ff', fontWeight: 'bold', color: '#165dff', textAlign: 'right' }
+      }
+      if (enableCondFormat.value && rec) {
+        const num = parseNumeric(rec[colKey])
+        if (isGrowthCol && num !== null && num !== 0) {
+          return num > 0
+            ? { bgColor: '#f0fff4', color: '#009a29', fontWeight: 600, textAlign: 'right' }
+            : { bgColor: '#fff1f0', color: '#f53f3f', fontWeight: 600, textAlign: 'right' }
+        }
+        if (!isGrowthCol && !isRankOrShare && num !== null && num > 0) {
+          const max = colMaxMap[colKey] || 0
+          if (max > 0) {
+            const ratio = Math.min(1, Math.max(0.08, num / max))
+            const alpha = (0.04 + ratio * 0.18).toFixed(3)
+            return { bgColor: `rgba(22, 93, 255, ${alpha})`, color: '#1d2129', textAlign: 'right' }
+          }
+        }
+      }
+      return { textAlign: 'right', color: '#1d2129' }
     }
-    if (rec?.__rowKind === 'group') {
-      return { bgColor: '#f2f7ff', fontWeight: 'bold', color: '#165dff', textAlign: 'right' }
-    }
-    return { textAlign: 'right', color: '#1d2129' }
   }
 
   function buildRange(lvl: number, start: number, end: number): any[] {
@@ -114,13 +144,14 @@ function buildKpiColumns(header: HeaderCell[][]): { columns: any[]; leafKeys: st
       if (isLeaf) {
         const key = `kpi_${leafKeys.length}`
         leafKeys.push(key)
+        leafTitles[key] = n.cell.desc
         return {
           field: key,
           title: n.cell.desc,
           width: 118,
           minWidth: 72,
           headerStyle: { textAlign: 'center', fontWeight: 600 },
-          style: cellStyle
+          style: makeCellStyle(key, n.cell.desc)
         }
       }
       return {
@@ -132,12 +163,9 @@ function buildKpiColumns(header: HeaderCell[][]): { columns: any[]; leafKeys: st
   }
 
   const totalCols = levels[0]?.reduce((acc, n) => Math.max(acc, n.end), 0) || 0
-  return { columns: buildRange(0, 0, totalCols), leafKeys }
+  return { columns: buildRange(0, 0, totalCols), leafKeys, leafTitles }
 }
 
-/**
- * 将 OlapTableResult.datas[][] 展开为平铺记录（还原 rowSpan），同时保留原始 DataCell 供点击穿透。
- */
 function extractFlatRecords(result: OlapTableResult, leafKeys: string[]): FlatRowRecord[] {
   const rowLevel = Math.max(1, result.rowLevel)
   const activeHeaders: string[] = new Array(rowLevel).fill('')
@@ -160,28 +188,18 @@ function extractFlatRecords(result: OlapTableResult, leafKeys: string[]): FlatRo
       }
     }
 
-    const rec: FlatRowRecord = {
-      __rowKind: kind,
-      __cells: {}
-    }
-    for (let i = 0; i < rowLevel; i++) {
-      rec[`dim_${i}`] = activeHeaders[i]
-    }
+    const rec: FlatRowRecord = { __rowKind: kind, __cells: {} }
+    for (let i = 0; i < rowLevel; i++) rec[`dim_${i}`] = activeHeaders[i]
     for (let j = 0; j < leafKeys.length; j++) {
       const c = kpiCells[j]
       rec[leafKeys[j]] = c ? c.value : '-'
-      if (c && rec.__cells) {
-        rec.__cells[leafKeys[j]] = c
-      }
+      if (c && rec.__cells) rec.__cells[leafKeys[j]] = c
     }
     records.push(rec)
   }
   return records
 }
 
-/**
- * 将平铺记录组装为 VTable 树形折叠结构（外层维度作为可折叠父节点，直接展示其分组小计数值）。
- */
 function buildTreeRecords(flat: FlatRowRecord[], rowLevel: number, leafKeys: string[]): FlatRowRecord[] {
   if (rowLevel <= 1) {
     return flat.map((r) => ({ ...r, tree_label: r.dim_0 }))
@@ -198,17 +216,12 @@ function buildTreeRecords(flat: FlatRowRecord[], rowLevel: number, leafKeys: str
     const gKey = r.dim_0 || '未分类'
     let parent = groupMap.get(gKey)
     if (!parent) {
-      parent = {
-        __rowKind: 'group',
-        tree_label: gKey,
-        children: []
-      }
+      parent = { __rowKind: 'group', tree_label: gKey, children: [] }
       for (const k of leafKeys) parent[k] = '-'
       groupMap.set(gKey, parent)
       roots.push(parent)
     }
     if (r.__rowKind === 'group') {
-      // 将该组的行内小计数值直接提升展示到父节点行
       for (const k of leafKeys) parent[k] = r[k]
       parent.__cells = r.__cells
     } else {
@@ -219,32 +232,21 @@ function buildTreeRecords(flat: FlatRowRecord[], rowLevel: number, leafKeys: str
   return roots
 }
 
-/**
- * 10,000 行压测数据生成器（复用当前列结构，实时演示 Canvas 虚拟滚动 60fps 性能）。
- */
 function buildStressRecords(baseFlat: FlatRowRecord[], rowLevel: number, leafKeys: string[], isTree: boolean): FlatRowRecord[] {
   const sampleNormals = baseFlat.filter((r) => r.__rowKind === 'normal')
   const template = sampleNormals[0] || baseFlat[0]
   if (!template) return baseFlat
 
   if (isTree) {
-    // 200 个父分组 × 50 个子行 = 10,000 叶子行
     const roots: FlatRowRecord[] = []
     for (let g = 1; g <= 200; g++) {
       const children: FlatRowRecord[] = []
       for (let c = 1; c <= 50; c++) {
-        const rec: FlatRowRecord = {
-          __rowKind: 'normal',
-          tree_label: `明细项 #${String(c).padStart(2, '0')}`
-        }
+        const rec: FlatRowRecord = { __rowKind: 'normal', tree_label: `明细项 #${String(c).padStart(2, '0')}` }
         for (const k of leafKeys) rec[k] = template[k]
         children.push(rec)
       }
-      const p: FlatRowRecord = {
-        __rowKind: 'group',
-        tree_label: `压测大区分组 ${String(g).padStart(3, '0')} (50项)`,
-        children
-      }
+      const p: FlatRowRecord = { __rowKind: 'group', tree_label: `压测大区分组 ${String(g).padStart(3, '0')} (50项)`, children }
       for (const k of leafKeys) p[k] = template[k]
       roots.push(p)
     }
@@ -256,9 +258,7 @@ function buildStressRecords(baseFlat: FlatRowRecord[], rowLevel: number, leafKey
     const src = sampleNormals.length > 0 ? sampleNormals[i % sampleNormals.length] : template
     const rec: FlatRowRecord = { __rowKind: 'normal' }
     rec.dim_0 = `大区-${String(Math.floor(i / 50) + 1).padStart(3, '0')}`
-    for (let d = 1; d < rowLevel; d++) {
-      rec[`dim_${d}`] = `${src[`dim_${d}`] || '分类'}-${(i % 50) + 1}`
-    }
+    for (let d = 1; d < rowLevel; d++) rec[`dim_${d}`] = `${src[`dim_${d}`] || '分类'}-${(i % 50) + 1}`
     for (const k of leafKeys) rec[k] = src[k]
     out.push(rec)
   }
@@ -270,17 +270,23 @@ function renderVTable() {
   const t0 = performance.now()
 
   const rowLevel = Math.max(1, props.tableResult.rowLevel)
-  const { columns: kpiCols, leafKeys } = buildKpiColumns(props.tableResult.header)
+  const colMaxMap: Record<string, number> = {}
+  const { columns: kpiCols, leafKeys } = buildKpiColumns(props.tableResult.header, colMaxMap)
   const flatRecords = extractFlatRecords(props.tableResult, leafKeys)
+
+  // 计算每列普通明细行的最大值，供热力色阶按比例渲染
+  for (const r of flatRecords) {
+    if (r.__rowKind !== 'normal') continue
+    for (const k of leafKeys) {
+      const n = parseNumeric(r[k])
+      if (n !== null && n > (colMaxMap[k] || 0)) colMaxMap[k] = n
+    }
+  }
 
   const rowHeaderStyle = (args: any) => {
     const rec = args.table?.getRecordByCell(args.col, args.row) as FlatRowRecord | undefined
-    if (rec?.__rowKind === 'grand') {
-      return { bgColor: '#e8f3ff', fontWeight: 'bold', color: '#1d2129' }
-    }
-    if (rec?.__rowKind === 'group') {
-      return { bgColor: '#f2f7ff', fontWeight: 'bold', color: '#165dff' }
-    }
+    if (rec?.__rowKind === 'grand') return { bgColor: '#e8f3ff', fontWeight: 'bold', color: '#1d2129' }
+    if (rec?.__rowKind === 'group') return { bgColor: '#f2f7ff', fontWeight: 'bold', color: '#165dff' }
     return { bgColor: '#fafbfc', fontWeight: 500, color: '#1d2129' }
   }
 
@@ -339,14 +345,8 @@ function renderVTable() {
         fontWeight: 600,
         borderColor: '#e5e6eb'
       },
-      frameStyle: {
-        borderColor: '#e5e6eb',
-        borderLineWidth: 1
-      },
-      selectionStyle: {
-        cellBorderColor: '#165dff',
-        cellBgColor: 'rgba(22, 93, 255, 0.08)'
-      }
+      frameStyle: { borderColor: '#e5e6eb', borderLineWidth: 1 },
+      selectionStyle: { cellBorderColor: '#165dff', cellBgColor: 'rgba(22, 93, 255, 0.08)' }
     })
   }
 
@@ -370,7 +370,7 @@ function renderVTable() {
 }
 
 watch(
-  () => [props.tableResult, displayMode.value, stressMode.value],
+  () => [props.tableResult, displayMode.value, enableCondFormat.value, stressMode.value],
   async () => {
     await nextTick()
     renderVTable()

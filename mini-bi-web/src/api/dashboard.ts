@@ -3,7 +3,7 @@ import { apiJson } from './http'
 export interface DashboardCardConfig {
   cardId: string
   title: string
-  viewType: 'table' | 'chart'
+  viewType: 'table' | 'chart' | 'kpi'
   span: number
   modelId: string
   reportId?: string
