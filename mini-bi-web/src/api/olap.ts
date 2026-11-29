@@ -39,6 +39,8 @@ export interface TableQueryPayload {
   kpis: string[]
   computes: string[]
   subtotal: boolean
+  rowSubtotals?: boolean
+  subtotalAggre?: string
   topN?: number | null
   startMonth?: string
   endMonth?: string

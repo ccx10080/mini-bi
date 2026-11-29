@@ -63,10 +63,11 @@
             </div>
           </div>
           <div class="sub-opts">
-            <a-checkbox v-model="state.subtotal">启用行合计</a-checkbox>
+            <a-checkbox v-model="state.subtotal">总计</a-checkbox>
+            <a-checkbox v-model="state.rowSubtotals" :disabled="state.rows.length < 2">行内小计</a-checkbox>
             <a-space size="mini">
               <span style="font-size: 12px; color: #86909c">Top</span>
-              <a-input-number v-model="state.topN" size="mini" :min="1" :max="500" style="width: 68px" placeholder="全部" />
+              <a-input-number v-model="state.topN" size="mini" :min="1" :max="500" style="width: 62px" placeholder="全部" />
             </a-space>
           </div>
         </div>
@@ -211,7 +212,7 @@
                     <td
                       v-if="cell.isRow"
                       class="row-hdr"
-                      :class="{ 'sum-cell': cell.nodeType === 'none' }"
+                      :class="{ 'sum-cell': cell.nodeType === 'none' && cell.level === 0, 'group-sum-cell': cell.nodeType === 'none' && cell.level > 0 }"
                       :rowspan="cell.rowSpan"
                       :colspan="cell.colSpan"
                     >
@@ -220,7 +221,7 @@
                     <td
                       v-else
                       class="kpi-cell tabular-nums"
-                      :class="{ 'sum-cell': isSubtotalRow(row) }"
+                      :class="{ 'sum-cell': isGrandTotalRow(row), 'group-sum-cell': isGroupSubtotalRow(row) }"
                       title="点击穿透查询底层明细"
                       @click="openDetailModal(cell)"
                     >
@@ -411,6 +412,7 @@ const state = reactive({
   kpis: [] as string[],
   computes: [] as string[],
   subtotal: true,
+  rowSubtotals: true,
   topN: undefined as number | undefined,
   startMonth: '',
   endMonth: '',
@@ -442,8 +444,12 @@ function fieldLabel(colName: string) {
   return f ? f.label : colName
 }
 
-function isSubtotalRow(row: DataCell[]) {
-  return row.some((c) => c.isRow && c.nodeType === 'none')
+function isGrandTotalRow(row: DataCell[]) {
+  return row.some((c) => c.isRow && c.nodeType === 'none' && c.level === 0)
+}
+
+function isGroupSubtotalRow(row: DataCell[]) {
+  return row.some((c) => c.isRow && c.nodeType === 'none' && c.level > 0)
 }
 
 function moveItem(arr: string[], idx: number, delta: number) {
@@ -509,6 +515,7 @@ async function loadModelAndDefaults(modelId: string, resetSelections: boolean, a
     state.kpis = metrics.slice(0, 1).map((m) => m.colName)
     state.computes = timeDim ? ['hb', 'tb', 'zb', 'jxpm'] : ['zb', 'jxpm']
     state.subtotal = true
+    state.rowSubtotals = nonTimeDims.length >= 2
     state.topN = undefined
     state.startMonth = modelId === 'dset_sales_demo' ? '202502' : ''
     state.endMonth = modelId === 'dset_sales_demo' ? '202502' : ''
@@ -549,6 +556,7 @@ function buildTablePayload() {
     kpis: state.kpis,
     computes: state.computes,
     subtotal: state.subtotal,
+    rowSubtotals: state.rowSubtotals,
     topN: state.topN ?? null,
     startMonth: state.startMonth,
     endMonth: state.endMonth,
@@ -927,6 +935,12 @@ onUnmounted(() => {
 .olap-table td.sum-cell {
   background: #e8f3ff;
   font-weight: 600;
+}
+
+.olap-table td.group-sum-cell {
+  background: #f2f7ff;
+  font-weight: 600;
+  color: #165dff;
 }
 
 .chart-toolbar {

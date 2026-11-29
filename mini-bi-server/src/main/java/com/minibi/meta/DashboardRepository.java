@@ -56,7 +56,8 @@ public class DashboardRepository {
                         "cols", Collections.emptyList(),
                         "kpis", Arrays.asList("amount", "qty"),
                         "computes", Arrays.asList("zb", "jxpm"),
-                        "subtotal", true
+                        "subtotal", true,
+                        "rowSubtotals", true
                 ));
 
         Map<String, Object> payload = new LinkedHashMap<>();

@@ -25,13 +25,23 @@
                 <td
                   v-if="cell.isRow"
                   class="row-hdr"
-                  :class="{ 'sum-cell': cell.nodeType === 'none' }"
+                  :class="{
+                    'sum-cell': cell.nodeType === 'none' && cell.level === 0,
+                    'group-sum-cell': cell.nodeType === 'none' && cell.level > 0
+                  }"
                   :rowspan="cell.rowSpan"
                   :colspan="cell.colSpan"
                 >
                   {{ cell.value }}
                 </td>
-                <td v-else class="kpi-cell tabular-nums" :class="{ 'sum-cell': isSubtotalRow(row) }">
+                <td
+                  v-else
+                  class="kpi-cell tabular-nums"
+                  :class="{
+                    'sum-cell': isGrandTotalRow(row),
+                    'group-sum-cell': isGroupSubtotalRow(row)
+                  }"
+                >
                   {{ cell.value }}
                 </td>
               </template>
@@ -67,8 +77,12 @@ let fetchSeq = 0
 
 const palette = ['#165DFF', '#3491FA', '#14C9C9', '#722ED1', '#F7BA1E']
 
-function isSubtotalRow(row: DataCell[]) {
-  return row.some((c) => c.isRow && c.nodeType === 'none')
+function isGrandTotalRow(row: DataCell[]) {
+  return row.some((c) => c.isRow && c.nodeType === 'none' && c.level === 0)
+}
+
+function isGroupSubtotalRow(row: DataCell[]) {
+  return row.some((c) => c.isRow && c.nodeType === 'none' && c.level > 0)
 }
 
 async function fetchData() {
@@ -77,7 +91,6 @@ async function fetchData() {
   errorMsg.value = ''
   try {
     const q = props.card.query || {}
-    // 区分“显式清空全局时间（''）”与“未传全局时间（undefined）”
     const effStart = props.startMonth !== undefined ? props.startMonth : (q.startMonth || '')
     const effEnd = props.endMonth !== undefined ? props.endMonth : (q.endMonth || '')
 
@@ -113,6 +126,7 @@ async function fetchData() {
         kpis: q.kpis || [],
         computes: q.computes || [],
         subtotal: Boolean(q.subtotal),
+        rowSubtotals: Boolean(q.rowSubtotals),
         topN: q.topN ?? null,
         startMonth: effStart,
         endMonth: effEnd,
@@ -132,7 +146,6 @@ async function fetchData() {
   }
 }
 
-// 仅在手动刷新/失焦/回车递增 refreshTick 或切换卡片时重查，避免输入日期时逐字符并发请求
 watch(
   () => [props.refreshTick, props.card.cardId],
   () => {
@@ -213,5 +226,11 @@ onUnmounted(() => {
 .mini-olap-table td.sum-cell {
   background: #e8f3ff;
   font-weight: 600;
+}
+
+.mini-olap-table td.group-sum-cell {
+  background: #f2f7ff;
+  font-weight: 600;
+  color: #165dff;
 }
 </style>

@@ -398,6 +398,9 @@ public class OlapQueryController {
     private OlapQuery buildDynamicTableQuery(Map<String, Object> req, String modelId, Map<String, Object> model) {
         OlapQuery q = new OlapQuery();
         boolean subtotal = Boolean.TRUE.equals(req.get("subtotal"));
+        boolean rowSubtotals = Boolean.TRUE.equals(req.get("rowSubtotals"));
+        String subtotalAggre = strOr(req.get("subtotalAggre"), "sum");
+        if (subtotalAggre.isEmpty()) subtotalAggre = "sum";
         String startMonth = strOr(req.get("startMonth"), "");
         String endMonth = strOr(req.get("endMonth"), "");
         Map<String, Object> dimFilters = req.get("dimFilters") instanceof Map
@@ -413,7 +416,14 @@ public class OlapQueryController {
         List<DimSpec> rows = new ArrayList<>();
         for (int i = 0; i < rowKeys.size(); i++) {
             DimSpec dim = buildDimFromModel(rowKeys.get(i), model, startMonth, endMonth, dimFilters, dimSorts);
-            if (i == 0 && subtotal) dim.setSubtotal(true);
+            if (i == 0 && subtotal) {
+                dim.setSubtotal(true);
+                dim.setSubtotalAggre(subtotalAggre);
+            }
+            if (i > 0 && rowSubtotals) {
+                dim.setSubtotal(true);
+                dim.setSubtotalAggre(subtotalAggre);
+            }
             if (i == 0 && topN != null && topN > 0) dim.setTop(topN);
             rows.add(dim);
             axisCols.add(dim.getColName());

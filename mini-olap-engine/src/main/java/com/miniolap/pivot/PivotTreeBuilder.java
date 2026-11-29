@@ -140,7 +140,7 @@ public class PivotTreeBuilder {
         // 若该维度启用小计/合计(issum = "y")，追加 none 节点且不再展开子维度
         if (dim.isSubtotal()) {
             PivotNode sumNode = new PivotNode(
-                    "sum_" + dim.getId(), "none", null, null, subtotalLabel(dim.getSubtotalAggre()),
+                    "sum_" + dim.getId(), "none", null, null, subtotalLabel(dim.getSubtotalAggre(), depth),
                     depth, dim.getSubtotalAggre(), null, null, null, false, parent);
             parent.addChild(sumNode);
         }
@@ -347,11 +347,13 @@ public class PivotTreeBuilder {
         return new DecimalFormat(pattern).format(scaled);
     }
 
-    private String subtotalLabel(String aggre) {
-        if ("avg".equalsIgnoreCase(aggre)) return "均值";
-        if ("max".equalsIgnoreCase(aggre)) return "最大值";
-        if ("min".equalsIgnoreCase(aggre)) return "最小值";
-        if ("count".equalsIgnoreCase(aggre)) return "计数";
-        return "合计";
+    private String subtotalLabel(String aggre, int depth) {
+        String base;
+        if ("avg".equalsIgnoreCase(aggre)) base = "均值";
+        else if ("max".equalsIgnoreCase(aggre)) base = "最大值";
+        else if ("min".equalsIgnoreCase(aggre)) base = "最小值";
+        else if ("count".equalsIgnoreCase(aggre)) base = "计数";
+        else base = depth > 0 ? "小计" : "合计";
+        return (depth > 0 && !"小计".equals(base)) ? "小计(" + base + ")" : base;
     }
 }
