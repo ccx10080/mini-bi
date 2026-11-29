@@ -73,9 +73,11 @@ public class AuthFilter extends OncePerRequestFilter {
                 return;
             }
 
-            // 4. VIEWER 角色禁止修改或删除看板与已保存报表
-            if (user.isViewer() && isWrite && (path.startsWith("/api/v1/dashboards") || path.startsWith("/api/v1/reports"))) {
-                writeJsonError(resp, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN", "只读查看员无权保存或删除看板与报表");
+            // 4. VIEWER 角色禁止修改或删除看板、报表与分享设置
+            if (user.isViewer() && isWrite && (path.startsWith("/api/v1/dashboards")
+                    || path.startsWith("/api/v1/reports")
+                    || path.startsWith("/api/v1/workbench"))) {
+                writeJsonError(resp, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN", "只读查看员无权保存、分享或删除看板与报表");
                 return;
             }
 

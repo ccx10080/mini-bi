@@ -1,6 +1,6 @@
 <template>
   <div class="explore-page">
-    <!-- 顶部工作台工具条：模型切换 + 报表保存/打开 + 行列互换 + 导出 CSV -->
+    <!-- 顶部工作台工具条：模型切换 + 报表保存/打开/分享 + 行列互换 + 导出 CSV -->
     <div class="mini-card workbench-bar">
       <a-space wrap size="medium">
         <span class="bar-label">分析模型：</span>
@@ -24,7 +24,12 @@
       <a-space wrap>
         <a-button size="small" @click="swapRowsCols">行列互换</a-button>
         <a-button size="small" @click="openReportsModal">打开报表</a-button>
-        <a-button v-if="!isViewer" size="small" @click="openSaveModal">保存报表</a-button>
+        <a-button v-if="!isViewer" size="small" @click="openSaveModal">
+          {{ canEditReport || !currentReportId ? '保存报表' : '另存为我的报表' }}
+        </a-button>
+        <a-button v-if="!isViewer && currentReportId && canEditReport" size="small" @click="shareModalVisible = true">
+          分享
+        </a-button>
         <a-button size="small" :loading="exporting" @click="handleExportCsv">导出 CSV</a-button>
       </a-space>
     </div>
@@ -32,7 +37,6 @@
     <div class="explore-layout">
       <!-- 左侧动态配置卡（完全由当前所选语义模型驱动） -->
       <aside class="mini-card config-card">
-        <!-- 行维度（支持勾选、上下排序与升/降序切换） -->
         <div class="cfg-section">
           <div class="cfg-title">行维度（点击箭头调顺序 / 切排序）</div>
           <a-select
@@ -67,7 +71,6 @@
           </div>
         </div>
 
-        <!-- 列维度 -->
         <div class="cfg-section">
           <div class="cfg-title">列维度</div>
           <a-select
@@ -88,7 +91,6 @@
           </a-select>
         </div>
 
-        <!-- 指标与衍生计算 -->
         <div class="cfg-section">
           <div class="cfg-title">指标与衍生计算</div>
           <a-select
@@ -111,7 +113,6 @@
           </div>
         </div>
 
-        <!-- 动态维度枚举值筛选 -->
         <div class="cfg-section">
           <div class="cfg-title">维度值筛选（动态查库枚举）</div>
           <a-select
@@ -143,7 +144,6 @@
           </a-select>
         </div>
 
-        <!-- 时间范围（当模型存在时间维度时自动显示） -->
         <div v-if="hasTimeDimension" class="cfg-section">
           <div class="cfg-title">时间区间筛选</div>
           <div class="range-row">
@@ -178,7 +178,6 @@
 
         <a-alert v-if="errorMsg" type="warning" style="margin-bottom: 12px">{{ errorMsg }}</a-alert>
 
-        <!-- 交叉表 -->
         <div v-show="activeTab === 'table'">
           <div v-if="tableResult" class="table-wrap">
             <table class="olap-table">
@@ -235,7 +234,6 @@
           <a-empty v-else description="选择维度和指标后点击「执行查询」" />
         </div>
 
-        <!-- 多维图表（动态适配当前模型字段） -->
         <div v-show="activeTab === 'chart'">
           <div class="chart-toolbar">
             <a-space wrap>
@@ -263,7 +261,6 @@
       </section>
     </div>
 
-    <!-- 弹窗 1：单元格明细穿透（居中大气弹窗） -->
     <a-modal v-model:visible="detailVisible" title="单元格明细穿透" width="920px" :footer="false">
       <div class="detail-tags">
         <a-space wrap>
@@ -291,7 +288,6 @@
       <pre v-if="detailSql" class="sql-preview" style="margin-top: 10px">{{ detailSql }}&#10;Args: {{ JSON.stringify(detailArgs) }}</pre>
     </a-modal>
 
-    <!-- 弹窗 2：保存当前分析报表到 H2 -->
     <a-modal v-model:visible="saveModalVisible" title="保存分析报表" ok-text="保存" @ok="handleSaveReport">
       <a-form :model="{ name: saveReportName }" layout="vertical">
         <a-form-item label="报表名称" required>
@@ -300,19 +296,25 @@
       </a-form>
     </a-modal>
 
-    <!-- 弹窗 3：打开已保存的分析报表 -->
-    <a-modal v-model:visible="reportsModalVisible" title="已保存的分析报表" width="680px" :footer="false">
+    <a-modal v-model:visible="reportsModalVisible" title="已保存的分析报表" width="720px" :footer="false">
       <a-table :columns="reportCols" :data="savedReports" :pagination="false" size="small">
         <template #actions="{ record }">
           <a-space>
             <a-link @click="loadSavedReport(record.report_id)">打开</a-link>
-            <a-popconfirm content="确认删除该报表？" @ok="handleDeleteReport(record.report_id)">
+            <a-popconfirm v-if="record.can_edit && !isViewer" content="确认删除该报表？" @ok="handleDeleteReport(record.report_id)">
               <a-link status="danger">删除</a-link>
             </a-popconfirm>
           </a-space>
         </template>
       </a-table>
     </a-modal>
+
+    <ShareAssetModal
+      v-model:visible="shareModalVisible"
+      asset-type="REPORT"
+      :asset-id="currentReportId"
+      :asset-name="currentReportName"
+    />
   </div>
 </template>
 
@@ -321,6 +323,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import * as echarts from 'echarts'
+import ShareAssetModal from '@/components/ShareAssetModal.vue'
 import { getSavedUser } from '@/api/http'
 import { getModel, listModels, type SemanticField, type SemanticModel } from '@/api/model'
 import {
@@ -373,6 +376,8 @@ const detailArgs = ref<unknown[]>([])
 
 const currentReportId = ref('')
 const currentReportName = ref('')
+const canEditReport = ref(true)
+const shareModalVisible = ref(false)
 const saveModalVisible = ref(false)
 const saveReportName = ref('')
 const reportsModalVisible = ref(false)
@@ -395,7 +400,8 @@ const computeOptions = [
 const reportCols = [
   { title: '报表名称', dataIndex: 'report_name' },
   { title: '所属模型', dataIndex: 'dset_id', width: 150 },
-  { title: '更新时间', dataIndex: 'updated_at', width: 180 },
+  { title: '创建人', dataIndex: 'owner_name', width: 110 },
+  { title: '更新时间', dataIndex: 'updated_at', width: 170 },
   { title: '操作', slotName: 'actions', width: 120, align: 'center' as const }
 ]
 
@@ -463,6 +469,11 @@ async function initModels() {
   try {
     const res = await listModels()
     modelList.value = res.models
+    const qReportId = route.query.reportId as string | undefined
+    if (qReportId) {
+      await loadSavedReport(qReportId)
+      return
+    }
     const qModelId = route.query.modelId as string | undefined
     const targetId = qModelId && modelList.value.some((m) => m.dset_id === qModelId)
       ? qModelId
@@ -672,8 +683,9 @@ async function handleSaveReport() {
     return false
   }
   try {
+    const targetId = canEditReport.value ? (currentReportId.value || undefined) : undefined
     const res = await saveReport({
-      report_id: currentReportId.value || undefined,
+      report_id: targetId,
       report_name: saveReportName.value.trim(),
       dset_id: currentModelId.value,
       query: {
@@ -684,8 +696,9 @@ async function handleSaveReport() {
     })
     currentReportId.value = res.report.report_id
     currentReportName.value = res.report.report_name
+    canEditReport.value = true
     saveModalVisible.value = false
-    Message.success('分析报表已保存到 H2')
+    Message.success(targetId ? '分析报表已更新' : '已保存为我的分析报表')
   } catch (e: unknown) {
     Message.error((e as Error).message)
     return false
@@ -708,6 +721,7 @@ async function loadSavedReport(reportId: string) {
     const r = res.report
     currentReportId.value = r.report_id
     currentReportName.value = r.report_name
+    canEditReport.value = Boolean(r.can_edit)
     currentModelId.value = r.dset_id
     await loadModelAndDefaults(r.dset_id, false, false)
 
@@ -738,6 +752,7 @@ async function handleDeleteReport(reportId: string) {
 function clearLoadedReport() {
   currentReportId.value = ''
   currentReportName.value = ''
+  canEditReport.value = true
 }
 
 function handleResize() {

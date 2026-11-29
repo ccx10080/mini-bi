@@ -67,7 +67,7 @@ async function handleLogin() {
   try {
     const res = await loginApi(form.username.trim(), form.password)
     Message.success(`欢迎回来，${res.user.displayName}`)
-    router.replace('/explore')
+    router.replace('/workbench')
   } catch (e: unknown) {
     Message.error((e as Error).message)
   } finally {

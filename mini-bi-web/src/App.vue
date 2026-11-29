@@ -82,6 +82,7 @@ const isLoginPage = computed(() => route.path === '/login')
 
 const visibleNavItems = computed(() => {
   const base = [
+    { path: '/workbench', label: '我的工作台' },
     { path: '/explore', label: '多维探索' },
     { path: '/dashboard', label: '数据看板' },
     { path: '/models', label: '数据模型' }

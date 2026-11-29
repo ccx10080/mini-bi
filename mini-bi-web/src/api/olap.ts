@@ -70,6 +70,11 @@ export interface SavedReportSummary {
   report_id: string
   report_name: string
   dset_id: string
+  owner_id?: string
+  owner_name?: string
+  share_scope?: 'PRIVATE' | 'USERS' | 'ALL'
+  is_owner?: boolean
+  can_edit?: boolean
   updated_at: string
 }
 

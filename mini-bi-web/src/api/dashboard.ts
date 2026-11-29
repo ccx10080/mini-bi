@@ -19,6 +19,11 @@ export interface DashboardLayout {
 export interface DashboardSummary {
   dash_id: string
   dash_name: string
+  owner_id?: string
+  owner_name?: string
+  share_scope?: 'PRIVATE' | 'USERS' | 'ALL'
+  is_owner?: boolean
+  can_edit?: boolean
   updated_at: string
 }
 

@@ -1,6 +1,6 @@
 <template>
   <div class="dashboard-page">
-    <!-- 顶部看板工具栏：看板切换 + 全局时间筛选联动 + 编辑布局 + 保存 -->
+    <!-- 顶部看板工具栏：看板切换 + 全局时间筛选联动 + 分享 + 编辑布局 + 保存 -->
     <div class="mini-card dash-toolbar">
       <a-space wrap size="medium">
         <a-select
@@ -14,6 +14,10 @@
             {{ d.dash_name }}
           </a-option>
         </a-select>
+
+        <a-tag v-if="currentDashId && !canEditCurrent" color="orangered" size="small">
+          共享只读 · 创建人：{{ currentOwnerName || '管理员' }}
+        </a-tag>
 
         <a-input
           v-if="editMode"
@@ -50,10 +54,18 @@
 
       <a-space v-if="!isViewer" wrap>
         <a-button size="small" @click="openNewDashboard">+ 新建看板</a-button>
+        <a-button
+          v-if="currentDashId && canEditCurrent"
+          size="small"
+          @click="shareVisible = true"
+        >
+          分享
+        </a-button>
         <a-button v-if="editMode" size="small" type="outline" @click="openAddCardModal">
           + 添加已保存报表
         </a-button>
         <a-button
+          v-if="canEditCurrent || !currentDashId"
           size="small"
           :type="editMode ? 'outline' : 'secondary'"
           @click="editMode = !editMode"
@@ -64,7 +76,7 @@
           保存看板
         </a-button>
         <a-popconfirm
-          v-if="editMode && currentDashId"
+          v-if="editMode && currentDashId && canEditCurrent"
           content="确认删除当前看板？"
           @ok="handleDeleteDashboard"
         >
@@ -127,13 +139,23 @@
         </template>
       </a-table>
     </a-modal>
+
+    <!-- 分享弹窗 -->
+    <ShareAssetModal
+      v-model:visible="shareVisible"
+      asset-type="DASHBOARD"
+      :asset-id="currentDashId"
+      :asset-name="dashName"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
 import ReportCardRenderer from '@/components/ReportCardRenderer.vue'
+import ShareAssetModal from '@/components/ShareAssetModal.vue'
 import { getSavedUser } from '@/api/http'
 import {
   deleteDashboard,
@@ -145,14 +167,18 @@ import {
 } from '@/api/dashboard'
 import { getReport, listReports, type SavedReportSummary } from '@/api/olap'
 
+const route = useRoute()
 const isViewer = computed(() => getSavedUser()?.role === 'VIEWER')
 
 const dashboards = ref<DashboardSummary[]>([])
 const currentDashId = ref('')
 const dashName = ref('新建数据看板')
+const canEditCurrent = ref(false)
+const currentOwnerName = ref('')
 const editMode = ref(false)
 const saving = ref(false)
 const refreshTick = ref(0)
+const shareVisible = ref(false)
 
 const addCardModalVisible = ref(false)
 const savedReports = ref<SavedReportSummary[]>([])
@@ -174,9 +200,19 @@ async function loadDashboards() {
   try {
     const res = await listDashboards()
     dashboards.value = res.dashboards
-    if (dashboards.value.length > 0 && !currentDashId.value) {
-      currentDashId.value = dashboards.value[0].dash_id
-      await loadDashboardDetail(currentDashId.value)
+
+    if (route.query.action === 'new' && !isViewer.value) {
+      openNewDashboard()
+      return
+    }
+    const qDashId = route.query.dashId as string | undefined
+    const targetId = qDashId && dashboards.value.some((d) => d.dash_id === qDashId)
+      ? qDashId
+      : (currentDashId.value || dashboards.value[0]?.dash_id || '')
+
+    if (targetId) {
+      currentDashId.value = targetId
+      await loadDashboardDetail(targetId)
     }
   } catch (e: unknown) {
     Message.error((e as Error).message)
@@ -184,6 +220,7 @@ async function loadDashboards() {
 }
 
 async function onSelectDashboard(val: unknown) {
+  editMode.value = false
   await loadDashboardDetail(String(val))
 }
 
@@ -191,6 +228,8 @@ async function loadDashboardDetail(dashId: string) {
   try {
     const res = await getDashboard(dashId)
     dashName.value = res.dashboard.dash_name
+    canEditCurrent.value = Boolean(res.dashboard.can_edit) && !isViewer.value
+    currentOwnerName.value = res.dashboard.owner_name || ''
     layout.startMonth = res.dashboard.layout.startMonth || ''
     layout.endMonth = res.dashboard.layout.endMonth || ''
     layout.cards = Array.isArray(res.dashboard.layout.cards) ? [...res.dashboard.layout.cards] : []
@@ -203,6 +242,8 @@ async function loadDashboardDetail(dashId: string) {
 function openNewDashboard() {
   currentDashId.value = ''
   dashName.value = '新建数据看板'
+  canEditCurrent.value = !isViewer.value
+  currentOwnerName.value = ''
   layout.startMonth = '202501'
   layout.endMonth = '202506'
   layout.cards = []
@@ -237,7 +278,9 @@ async function addSavedReportCard(reportId: string) {
     const r = res.report
     const q = (r.query || {}) as Record<string, any>
     const viewType = q.activeTab === 'chart' ? 'chart' : 'table'
-    const cardQuery = viewType === 'chart' ? (q.chartState || {}) : (q.tableState || {})
+    const cardQuery = viewType === 'chart'
+      ? { ...(q.chartState || {}), dimFilters: q.tableState?.dimFilters || {} }
+      : (q.tableState || {})
 
     layout.cards.push({
       cardId: 'card_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
@@ -272,6 +315,7 @@ async function handleSaveDashboard() {
       }
     })
     currentDashId.value = res.dashboard.dash_id
+    canEditCurrent.value = Boolean(res.dashboard.can_edit) && !isViewer.value
     editMode.value = false
     Message.success('看板已持久化到 H2')
     const listRes = await listDashboards()

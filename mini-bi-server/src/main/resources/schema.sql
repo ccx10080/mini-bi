@@ -26,14 +26,33 @@ CREATE TABLE IF NOT EXISTS bi_saved_report (
     report_name  VARCHAR(128) NOT NULL,
     dset_id      VARCHAR(64) NOT NULL,
     query_json   CLOB NOT NULL,
+    owner_id     VARCHAR(64) NOT NULL DEFAULT 'u_admin',
+    share_scope  VARCHAR(16) NOT NULL DEFAULT 'PRIVATE',
     updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE bi_saved_report ADD COLUMN IF NOT EXISTS owner_id VARCHAR(64) NOT NULL DEFAULT 'u_admin';
+ALTER TABLE bi_saved_report ADD COLUMN IF NOT EXISTS share_scope VARCHAR(16) NOT NULL DEFAULT 'PRIVATE';
 
 CREATE TABLE IF NOT EXISTS bi_dashboard (
     dash_id      VARCHAR(64) PRIMARY KEY,
     dash_name    VARCHAR(128) NOT NULL,
     layout_json  CLOB NOT NULL,
+    owner_id     VARCHAR(64) NOT NULL DEFAULT 'u_admin',
+    share_scope  VARCHAR(16) NOT NULL DEFAULT 'ALL',
     updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE bi_dashboard ADD COLUMN IF NOT EXISTS owner_id VARCHAR(64) NOT NULL DEFAULT 'u_admin';
+ALTER TABLE bi_dashboard ADD COLUMN IF NOT EXISTS share_scope VARCHAR(16) NOT NULL DEFAULT 'ALL';
+
+CREATE TABLE IF NOT EXISTS bi_asset_share (
+    share_id     VARCHAR(64) PRIMARY KEY,
+    asset_type   VARCHAR(16) NOT NULL,
+    asset_id     VARCHAR(64) NOT NULL,
+    target_user  VARCHAR(64) NOT NULL,
+    shared_by    VARCHAR(64) NOT NULL,
+    shared_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS bi_user (

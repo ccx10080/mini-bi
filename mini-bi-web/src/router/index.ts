@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import WorkbenchView from '@/views/WorkbenchView.vue'
 import ExploreView from '@/views/ExploreView.vue'
 import DashboardView from '@/views/DashboardView.vue'
 import ModelListView from '@/views/ModelListView.vue'
@@ -12,7 +13,8 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
-    { path: '/', redirect: '/explore' },
+    { path: '/', redirect: '/workbench' },
+    { path: '/workbench', name: 'workbench', component: WorkbenchView },
     { path: '/explore', name: 'explore', component: ExploreView },
     { path: '/dashboard', name: 'dashboard', component: DashboardView },
     { path: '/models', name: 'models', component: ModelListView },
@@ -30,12 +32,12 @@ router.beforeEach((to) => {
     return '/login'
   }
   if (to.path === '/login' && token) {
-    return '/explore'
+    return '/workbench'
   }
   if (to.meta.adminOnly) {
     const u = getSavedUser()
     if (!u || u.role !== 'ADMIN') {
-      return '/explore'
+      return '/workbench'
     }
   }
   return true
