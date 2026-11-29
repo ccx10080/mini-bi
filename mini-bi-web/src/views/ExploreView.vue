@@ -239,6 +239,21 @@
                 <a-radio value="native">原生表格</a-radio>
               </a-radio-group>
 
+              <!-- Power BI 风格一键表计算（视觉计算快捷栏） -->
+              <div v-if="viewMode === 'table'" class="quick-calc-bar">
+                <span class="quick-calc-lbl">一键表计算</span>
+                <button
+                  v-for="qc in quickTableCalcs"
+                  :key="qc.value"
+                  type="button"
+                  class="quick-calc-pill"
+                  :class="{ 'is-on': state.computes.includes(qc.value) }"
+                  @click="toggleQuickCompute(qc.value)"
+                >
+                  {{ qc.label }}
+                </button>
+              </div>
+
               <template v-else>
                 <a-select v-model="chartState.xDim" size="mini" style="width: 118px" placeholder="横轴" @change="onManualChartDimChange">
                   <a-option v-for="d in modelDimensions" :key="d.colName" :value="d.colName">{{ d.label }}</a-option>
@@ -528,16 +543,34 @@ const timePresets = [
   { label: '全部', start: '', end: '' }
 ]
 
+const quickTableCalcs = [
+  { label: '占总计%', value: 'zb' },
+  { label: '占父级%', value: 'fzzb' },
+  { label: '累计求和', value: 'ljqh' },
+  { label: '排名', value: 'jxpm' }
+]
+
 const computeOptions = [
+  { label: '占总计%', value: 'zb' },
+  { label: '占父级%', value: 'fzzb' },
+  { label: '累计求和', value: 'ljqh' },
+  { label: '降序排名', value: 'jxpm' },
+  { label: '升序排名', value: 'sxpm' },
   { label: '环比', value: 'hb' },
   { label: '同比', value: 'tb' },
-  { label: '占比', value: 'zb' },
-  { label: '排名', value: 'jxpm' },
   { label: '上期', value: 'sq' },
   { label: '同期', value: 'tq' },
   { label: '增减额', value: 'zje' },
   { label: '移动平均', value: 'ydpj' }
 ]
+
+function toggleQuickCompute(code: string) {
+  if (state.computes.includes(code)) {
+    state.computes = state.computes.filter((c) => c !== code)
+  } else {
+    state.computes = [...state.computes, code]
+  }
+}
 
 const reportCols = [
   { title: '报表名称', dataIndex: 'report_name' },
@@ -1396,6 +1429,46 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 12px;
+}
+
+.quick-calc-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f7f9fc;
+  border: 1px solid #e5e6eb;
+}
+
+.quick-calc-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: #4e5969;
+  margin-right: 2px;
+}
+
+.quick-calc-pill {
+  border: 1px solid #d9e2f3;
+  background: #ffffff;
+  color: #4e5969;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+
+.quick-calc-pill:hover {
+  border-color: #165dff;
+  color: #165dff;
+}
+
+.quick-calc-pill.is-on {
+  background: #165dff;
+  border-color: #165dff;
+  color: #ffffff;
+  font-weight: 500;
 }
 
 .cache-text {

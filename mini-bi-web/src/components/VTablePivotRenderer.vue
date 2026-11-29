@@ -107,7 +107,7 @@ function buildKpiColumns(
 
   function makeCellStyle(colKey: string, colTitle: string) {
     const isGrowthCol = colTitle.includes('环比') || colTitle.includes('同比') || colTitle.includes('增减')
-    const isRankOrShare = colTitle.includes('排名') || colTitle.includes('占比')
+    const isRankOrShare = colTitle.includes('排名') || colTitle.includes('占比') || colTitle.includes('占总计') || colTitle.includes('占父级')
     return (args: any) => {
       const rec = args.table?.getRecordByCell(args.col, args.row) as FlatRowRecord | undefined
       if (rec?.__rowKind === 'grand') {

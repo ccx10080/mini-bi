@@ -182,15 +182,17 @@ public class PivotTreeBuilder {
         boolean isRatio = false;
 
         switch (compute) {
-            case "sq":   colAlias = kpi.getAlias() + "_sq";   desc = "上期值"; break;
-            case "tq":   colAlias = kpi.getAlias() + "_tq";   desc = "同期值"; break;
-            case "zje":  colAlias = kpi.getAlias() + "_zje";  desc = "增减额"; break;
-            case "hb":   colAlias = kpi.getAlias() + "_hb";   desc = "环比";   fmt = "0.00%"; aggre = "avg"; isRatio = true; break;
-            case "tb":   colAlias = kpi.getAlias() + "_tb";   desc = "同比";   fmt = "0.00%"; aggre = "avg"; isRatio = true; break;
-            case "zb":   colAlias = kpi.getAlias() + "_zb";   desc = "占比";   fmt = "0.00%"; aggre = "avg"; isRatio = true; break;
-            case "sxpm": colAlias = kpi.getAlias() + "_order"; desc = "升序排名"; fmt = "#,##0"; aggre = "avg"; isRatio = true; break;
-            case "jxpm": colAlias = kpi.getAlias() + "_order"; desc = "降序排名"; fmt = "#,##0"; aggre = "avg"; isRatio = true; break;
-            case "ydpj": colAlias = kpi.getAlias() + "_ydpj"; desc = "移动平均"; break;
+            case "sq":   colAlias = kpi.getAlias() + "_sq";    desc = "上期值"; break;
+            case "tq":   colAlias = kpi.getAlias() + "_tq";    desc = "同期值"; break;
+            case "zje":  colAlias = kpi.getAlias() + "_zje";   desc = "增减额"; break;
+            case "hb":   colAlias = kpi.getAlias() + "_hb";    desc = "环比";   fmt = "0.00%"; aggre = "avg"; isRatio = true; break;
+            case "tb":   colAlias = kpi.getAlias() + "_tb";    desc = "同比";   fmt = "0.00%"; aggre = "avg"; isRatio = true; break;
+            case "zb":   colAlias = kpi.getAlias() + "_zb";    desc = "占总计%"; fmt = "0.00%"; aggre = "sum"; isRatio = true; break;
+            case "fzzb": colAlias = kpi.getAlias() + "_fzzb";  desc = "占父级%"; fmt = "0.00%"; aggre = "fzzb_sub"; isRatio = true; break;
+            case "ljqh": colAlias = kpi.getAlias() + "_ljqh";  desc = "累计求和"; aggre = "last"; break;
+            case "sxpm": colAlias = kpi.getAlias() + "_order"; desc = "升序排名"; fmt = "#,##0"; aggre = "none"; isRatio = true; break;
+            case "jxpm": colAlias = kpi.getAlias() + "_order"; desc = "排名"; fmt = "#,##0"; aggre = "none"; isRatio = true; break;
+            case "ydpj": colAlias = kpi.getAlias() + "_ydpj";  desc = "移动平均"; break;
             default:     colAlias = kpi.getAlias() + "_" + compute; desc = compute;
         }
         return new PivotNode(nodeId, "kpiOther", colAlias, null, desc,
@@ -282,6 +284,14 @@ public class PivotTreeBuilder {
             return null;
         }
         String kpiCol = colLeaf.getKeyAlias();
+        if (isSubtotal) {
+            if ("none".equalsIgnoreCase(colLeaf.getAggre())) {
+                return null;
+            }
+            if ("fzzb_sub".equalsIgnoreCase(colLeaf.getAggre())) {
+                return BigDecimal.ONE;
+            }
+        }
         if (matched.size() == 1) {
             return DataTable.toBigDecimal(matched.get(0).get(kpiCol));
         }
@@ -306,6 +316,9 @@ public class PivotTreeBuilder {
         }
         if (vals.isEmpty()) return null;
 
+        if ("last".equals(op)) {
+            return vals.get(vals.size() - 1);
+        }
         if ("count".equals(op)) {
             return BigDecimal.valueOf(vals.size());
         }

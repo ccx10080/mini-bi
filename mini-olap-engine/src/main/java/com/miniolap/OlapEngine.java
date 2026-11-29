@@ -6,6 +6,7 @@ import com.miniolap.chart.OlapChartResult;
 import com.miniolap.compute.MoveAvgOperator;
 import com.miniolap.compute.PostFilterOperator;
 import com.miniolap.compute.RankOperator;
+import com.miniolap.compute.RunningSumOperator;
 import com.miniolap.compute.ShareOperator;
 import com.miniolap.compute.TableOperator;
 import com.miniolap.compute.TimeShiftOperator;
@@ -57,6 +58,7 @@ public class OlapEngine {
         this.postFilterOperator = new PostFilterOperator();
         this.postFilterOperators = Arrays.asList(
                 new ShareOperator(),
+                new RunningSumOperator(),
                 new RankOperator()
         );
         this.pivotTreeBuilder = pivotTreeBuilder;
