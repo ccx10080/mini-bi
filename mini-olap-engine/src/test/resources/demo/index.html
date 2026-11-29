@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>mini-olap-engine 多维自助分析 Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <style>
+    :root { --bg: #f5f7fb; --card: #ffffff; --border: #e2e8f0; --text: #1e293b; --muted: #64748b; --primary: #2563eb; --primary-bg: #eff6ff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", sans-serif; background: var(--bg); color: var(--text); }
+    header { background: #0f172a; color: #fff; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 17px; font-weight: 600; }
+    header span { font-size: 12px; color: #94a3b8; }
+    .layout { display: grid; grid-template-columns: 290px 1fr; gap: 16px; padding: 16px; max-width: 1440px; margin: 0 auto; }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .section { margin-bottom: 14px; }
+    .section-title { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; margin-bottom: 8px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; cursor: pointer; background: #fff; user-select: none; }
+    .chip input { margin: 0; accent-color: var(--primary); }
+    .chip:has(input:checked) { border-color: var(--primary); background: var(--primary-bg); color: var(--primary); font-weight: 500; }
+    select, button { font-size: 13px; border-radius: 6px; border: 1px solid var(--border); padding: 6px 10px; background: #fff; }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); cursor: pointer; width: 100%; padding: 9px; font-weight: 600; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .presets { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .preset-btn { cursor: pointer; font-size: 12px; background: #f8fafc; }
+    .preset-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+    .tab { padding: 8px 16px; cursor: pointer; font-size: 14px; border-bottom: 2px solid transparent; color: var(--muted); }
+    .tab.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 600; }
+    .table-wrap { overflow-x: auto; }
+    table.olap { border-collapse: collapse; width: 100%; font-size: 13px; }
+    table.olap th, table.olap td { border: 1px solid var(--border); padding: 7px 10px; white-space: nowrap; }
+    table.olap th { background: #f8fafc; font-weight: 600; text-align: center; }
+    table.olap td.row-hdr { background: #f8fafc; font-weight: 500; text-align: left; }
+    table.olap td.sum-cell { background: #eff6ff; font-weight: 600; }
+    table.olap td.kpi { text-align: right; font-variant-numeric: tabular-nums; cursor: pointer; }
+    table.olap td.kpi:hover { background: #fef9c3; }
+    .sql-box { margin-top: 14px; background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-x: auto; line-height: 1.5; }
+    .sql-label { color: #38bdf8; font-weight: 600; margin-bottom: 4px; }
+    #chartBox { width: 100%; height: 400px; }
+    .chart-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(15,23,42,.45); display: none; align-items: center; justify-content: center; z-index: 99; }
+    .modal { background: #fff; border-radius: 10px; width: 760px; max-width: 92vw; max-height: 80vh; display: flex; flex-direction: column; overflow: hidden; }
+    .modal-hdr { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+    .modal-body { padding: 14px 16px; overflow: auto; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>mini-olap-engine 多维自助分析工作台</h1>
+  <span>JDK HttpServer + H2 内存星型模型（零 ext3 依赖）</span>
+</header>
+
+<div class="layout">
+  <aside class="panel">
+    <div class="section">
+      <div class="section-title">快捷场景</div>
+      <div class="presets">
+        <button class="preset-btn" onclick="applyPreset('full')">大区×城市 同比/环比/占比</button>
+        <button class="preset-btn" onclick="applyPreset('cat')">品类×月份 移动平均</button>
+        <button class="preset-btn" onclick="applyPreset('perm')">行级权限隔离测试</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">行维度（Rows）</div>
+      <div class="chips" id="rowDims">
+        <label class="chip"><input type="checkbox" value="region" checked>大区</label>
+        <label class="chip"><input type="checkbox" value="city" checked>城市</label>
+        <label class="chip"><input type="checkbox" value="category">品类</label>
+        <label class="chip"><input type="checkbox" value="ym">月份</label>
+      </div>
+      <div style="margin-top:8px;">
+        <label class="chip"><input type="checkbox" id="subtotal" checked>启用首层行合计（issum）</label>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">列维度（Cols）</div>
+      <div class="chips" id="colDims">
+        <label class="chip"><input type="checkbox" value="ym" checked>月份</label>
+        <label class="chip"><input type="checkbox" value="category">品类</label>
+        <label class="chip"><input type="checkbox" value="region">大区</label>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">指标（KPIs）</div>
+      <div class="chips" id="kpis">
+        <label class="chip"><input type="checkbox" value="sales" checked>销售额(万元)</label>
+        <label class="chip"><input type="checkbox" value="qty">销量(件)</label>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">内存衍生计算</div>
+      <div class="chips" id="computes">
+        <label class="chip"><input type="checkbox" value="hb" checked>环比</label>
+        <label class="chip"><input type="checkbox" value="tb" checked>同比</label>
+        <label class="chip"><input type="checkbox" value="zb" checked>占比</label>
+        <label class="chip"><input type="checkbox" value="jxpm" checked>降序排名</label>
+        <label class="chip"><input type="checkbox" value="sq">上期值</label>
+        <label class="chip"><input type="checkbox" value="tq">同期值</label>
+        <label class="chip"><input type="checkbox" value="zje">增减额</label>
+        <label class="chip"><input type="checkbox" value="ydpj">移动平均</label>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">月份范围 &amp; 行级权限</div>
+      <div style="display:flex; gap:6px; margin-bottom:8px;">
+        <select id="startMonth" style="flex:1">
+          <option value="202501">202501</option>
+          <option value="202502" selected>202502</option>
+          <option value="202503">202503</option>
+          <option value="202504">202504</option>
+        </select>
+        <span style="align-self:center;">~</span>
+        <select id="endMonth" style="flex:1">
+          <option value="202502">202502</option>
+          <option value="202503" selected>202503</option>
+          <option value="202504">202504</option>
+          <option value="202506">202506</option>
+        </select>
+      </div>
+      <select id="permission" style="width:100%">
+        <option value="all">全部大区（无行级过滤）</option>
+        <option value="east_north">仅华东 + 华北（屏蔽华南）</option>
+        <option value="east">仅华东</option>
+      </select>
+    </div>
+
+    <button class="btn-primary" onclick="runActive()">执行多维分析</button>
+    <div class="hint">提示：点击交叉表任意数值单元格可穿透查询底层明细。</div>
+  </aside>
+
+  <main class="panel">
+    <div class="tabs">
+      <div class="tab active" id="tab-table" onclick="switchTab('table')">多维交叉表</div>
+      <div class="tab" id="tab-chart" onclick="switchTab('chart')">多维图表（ECharts）</div>
+    </div>
+
+    <div id="view-table">
+      <div class="table-wrap" id="tableWrap">加载中...</div>
+      <div class="sql-box" id="tableSqlBox"></div>
+    </div>
+
+    <div id="view-chart" style="display:none;">
+      <div class="chart-bar">
+        <label>图表类型：
+          <select id="chartType" onchange="runChart()">
+            <option value="line">折线图（line）</option>
+            <option value="column">柱状图（column）</option>
+            <option value="pie">饼图（pie）</option>
+          </select>
+        </label>
+        <label>横轴/分类：
+          <select id="chartX" onchange="runChart()">
+            <option value="ym" selected>月份</option>
+            <option value="region">大区</option>
+            <option value="city">城市</option>
+            <option value="category">品类</option>
+          </select>
+        </label>
+        <label>图例系列：
+          <select id="chartS" onchange="runChart()">
+            <option value="region" selected>大区</option>
+            <option value="category">品类</option>
+            <option value="none">无图例</option>
+          </select>
+        </label>
+        <label>指标：
+          <select id="chartKpi" onchange="runChart()">
+            <option value="sales" selected>销售额(万元)</option>
+            <option value="qty">销量(件)</option>
+          </select>
+        </label>
+      </div>
+      <div id="chartBox"></div>
+      <div class="sql-box" id="chartSqlBox"></div>
+    </div>
+  </main>
+</div>
+
+<div class="modal-bg" id="detailModal" onclick="if(event.target===this)this.style.display='none'">
+  <div class="modal">
+    <div class="modal-hdr">
+      <span id="detailTitle">明细穿透</span>
+      <button onclick="document.getElementById('detailModal').style.display='none'">关闭</button>
+    </div>
+    <div class="modal-body" id="detailBody"></div>
+  </div>
+</div>
+
+<script>
+  let activeTab = 'table';
+  let chartInstance = null;
+
+  function checkedVals(id) {
+    return Array.from(document.querySelectorAll('#' + id + ' input:checked')).map(el => el.value);
+  }
+  function setChecked(id, vals) {
+    document.querySelectorAll('#' + id + ' input').forEach(el => { el.checked = vals.includes(el.value); });
+  }
+
+  function switchTab(tab) {
+    activeTab = tab;
+    document.getElementById('tab-table').classList.toggle('active', tab === 'table');
+    document.getElementById('tab-chart').classList.toggle('active', tab === 'chart');
+    document.getElementById('view-table').style.display = tab === 'table' ? 'block' : 'none';
+    document.getElementById('view-chart').style.display = tab === 'chart' ? 'block' : 'none';
+    runActive();
+  }
+
+  function runActive() {
+    if (activeTab === 'table') runTable(); else runChart();
+  }
+
+  function applyPreset(name) {
+    if (name === 'full') {
+      setChecked('rowDims', ['region', 'city']);
+      setChecked('colDims', ['ym']);
+      setChecked('kpis', ['sales']);
+      setChecked('computes', ['hb', 'tb', 'zb', 'jxpm']);
+      document.getElementById('subtotal').checked = true;
+      document.getElementById('startMonth').value = '202502';
+      document.getElementById('endMonth').value = '202503';
+      document.getElementById('permission').value = 'all';
+    } else if (name === 'cat') {
+      setChecked('rowDims', ['category']);
+      setChecked('colDims', ['ym']);
+      setChecked('kpis', ['sales']);
+      setChecked('computes', ['ydpj', 'hb']);
+      document.getElementById('subtotal').checked = true;
+      document.getElementById('startMonth').value = '202501';
+      document.getElementById('endMonth').value = '202504';
+      document.getElementById('permission').value = 'all';
+    } else if (name === 'perm') {
+      setChecked('rowDims', ['region', 'city']);
+      setChecked('colDims', ['ym']);
+      setChecked('kpis', ['sales', 'qty']);
+      setChecked('computes', ['zb']);
+      document.getElementById('subtotal').checked = true;
+      document.getElementById('startMonth').value = '202502';
+      document.getElementById('endMonth').value = '202502';
+      document.getElementById('permission').value = 'east_north';
+    }
+    runActive();
+  }
+
+  async function runTable() {
+    const payload = {
+      rows: checkedVals('rowDims'),
+      cols: checkedVals('colDims'),
+      kpis: checkedVals('kpis'),
+      computes: checkedVals('computes'),
+      subtotal: document.getElementById('subtotal').checked,
+      startMonth: document.getElementById('startMonth').value,
+      endMonth: document.getElementById('endMonth').value,
+      permission: document.getElementById('permission').value
+    };
+    const res = await fetch('/api/olap/table', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    const data = await res.json();
+    if (!data.ok) {
+      document.getElementById('tableWrap').innerHTML = '<div style="color:#dc2626">查询失败：' + data.error + '</div>';
+      return;
+    }
+    renderCrossTable(data.table, payload.rows);
+    document.getElementById('tableSqlBox').innerHTML =
+      '<div class="sql-label">参数化 SQL（PreparedStatement）：</div>' + escapeHtml(data.sql) +
+      '<div class="sql-label" style="margin-top:8px;">绑定参数（自动含时间偏移扩展）：</div>' + escapeHtml(JSON.stringify(data.args));
+  }
+
+  function renderCrossTable(t, rowDimKeys) {
+    const dimNames = { region: '大区', city: '城市', category: '品类', ym: '月份' };
+    let html = '<table class="olap"><thead>';
+    const headerRows = t.header.length;
+    t.header.forEach((hRow, rIdx) => {
+      html += '<tr>';
+      if (rIdx === 0) {
+        if (rowDimKeys.length === 0) {
+          html += `<th rowspan="${headerRows}" colspan="${t.rowLevel}">维度</th>`;
+        } else {
+          rowDimKeys.forEach(k => { html += `<th rowspan="${headerRows}">${dimNames[k] || k}</th>`; });
+        }
+      }
+      hRow.forEach(cell => {
+        html += `<th colspan="${cell.colSpan}" rowspan="${cell.rowSpan}">${escapeHtml(cell.desc)}</th>`;
+      });
+      html += '</tr>';
+    });
+    html += '</thead><tbody>';
+    t.datas.forEach(row => {
+      const isSumRow = row.some(c => c.isRow && c.nodeType === 'none');
+      html += '<tr>';
+      row.forEach(cell => {
+        if (cell.isRow) {
+          const cls = cell.nodeType === 'none' ? 'row-hdr sum-cell' : 'row-hdr';
+          html += `<td class="${cls}" rowspan="${cell.rowSpan}" colspan="${cell.colSpan}">${escapeHtml(cell.value)}</td>`;
+        } else {
+          const cls = isSumRow ? 'kpi sum-cell' : 'kpi';
+          const pmsAttr = encodeURIComponent(JSON.stringify(cell.pms || {}));
+          html += `<td class="${cls}" onclick="openDetail('${pmsAttr}')">${escapeHtml(cell.value)}</td>`;
+        }
+      });
+      html += '</tr>';
+    });
+    html += '</tbody></table>';
+    document.getElementById('tableWrap').innerHTML = html;
+  }
+
+  async function runChart() {
+    const payload = {
+      chartType: document.getElementById('chartType').value,
+      xDim: document.getElementById('chartX').value,
+      seriesDim: document.getElementById('chartS').value,
+      kpi: document.getElementById('chartKpi').value,
+      startMonth: document.getElementById('startMonth').value,
+      endMonth: document.getElementById('endMonth').value,
+      permission: document.getElementById('permission').value
+    };
+    const res = await fetch('/api/olap/chart', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    const data = await res.json();
+    if (!data.ok) return;
+    if (!chartInstance) chartInstance = echarts.init(document.getElementById('chartBox'));
+    chartInstance.setOption(data.chart, true);
+    document.getElementById('chartSqlBox').innerHTML =
+      '<div class="sql-label">参数化 SQL：</div>' + escapeHtml(data.sql) +
+      '<div class="sql-label" style="margin-top:8px;">绑定参数：</div>' + escapeHtml(JSON.stringify(data.args));
+  }
+
+  async function openDetail(encodedPms) {
+    const pms = JSON.parse(decodeURIComponent(encodedPms));
+    document.getElementById('detailTitle').textContent = '明细穿透 — 切片条件：' + JSON.stringify(pms);
+    document.getElementById('detailModal').style.display = 'flex';
+    document.getElementById('detailBody').innerHTML = '加载中...';
+    const res = await fetch('/api/olap/detail', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ pms }) });
+    const data = await res.json();
+    if (!data.ok) {
+      document.getElementById('detailBody').innerHTML = '错误：' + data.error;
+      return;
+    }
+    let html = '<table class="olap"><thead><tr><th>月份</th><th>大区</th><th>城市</th><th>品类</th><th>销售额(元)</th><th>销量(件)</th></tr></thead><tbody>';
+    data.rows.forEach(r => {
+      html += `<tr><td>${r.ym}</td><td>${r.region_name}</td><td>${r.city}</td><td>${r.cat_name}</td><td style="text-align:right">${r.amount}</td><td style="text-align:right">${r.qty}</td></tr>`;
+    });
+    html += '</tbody></table>';
+    html += `<div class="sql-box"><div class="sql-label">穿透 SQL：</div>${escapeHtml(data.sql)}<div class="sql-label" style="margin-top:6px;">参数：</div>${escapeHtml(JSON.stringify(data.args))}</div>`;
+    document.getElementById('detailBody').innerHTML = html;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  runTable();
+</script>
+</body>
+</html>

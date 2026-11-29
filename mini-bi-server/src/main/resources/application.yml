@@ -1,0 +1,48 @@
+server:
+  port: 8080
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,application/javascript,text/css
+
+spring:
+  application:
+    name: mini-bi-server
+  threads:
+    virtual:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 100MB
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true
+  datasource:
+    url: jdbc:h2:file:./data/meta;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_ON_EXIT=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+    hikari:
+      maximum-pool-size: 10
+      pool-name: meta-h2-pool
+  sql:
+    init:
+      mode: always
+  cache:
+    type: caffeine
+    caffeine:
+      spec: maximumSize=500,expireAfterWrite=5m
+
+mini-bi:
+  olap:
+    query-timeout-seconds: 30
+    max-rows: 50000
+    result-cache:
+      max-entries: 1000
+      ttl-seconds: 300
+  duckdb:
+    file-path: ./data/olap.duckdb
+    memory-limit: 1GB
+    threads: 4
