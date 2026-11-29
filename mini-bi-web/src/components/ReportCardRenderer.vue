@@ -1,6 +1,6 @@
 <template>
   <div class="card-body" :class="{ 'is-kpi-body': card.viewType === 'kpi' }">
-    <a-spin :loading="loading" style="width: 100%; display: block">
+    <a-spin :loading="loading" class="card-spin">
       <a-alert v-if="errorMsg" type="warning" style="margin-bottom: 8px">{{ errorMsg }}</a-alert>
 
       <!-- 模式 1：KPI 大数字指标卡（含环比箭头 + 迷你趋势图 Sparkline） -->
@@ -294,7 +294,7 @@ watch(
 )
 
 watch(
-  () => props.card.span,
+  () => [props.card.span, props.card.w, props.card.h],
   async () => {
     await nextTick()
     chartInstance?.resize()
@@ -326,17 +326,30 @@ onUnmounted(() => {
 <style scoped>
 .card-body {
   width: 100%;
-  min-height: 280px;
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
-.card-body.is-kpi-body {
-  min-height: 118px;
+.card-spin,
+.card-body :deep(.arco-spin),
+.card-body :deep(.arco-spin-children) {
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .kpi-visual {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  flex: 1;
+  min-height: 0;
 }
 
 .kpi-main-row {
@@ -344,10 +357,11 @@ onUnmounted(() => {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .kpi-big-num {
-  font-size: 30px;
+  font-size: 28px;
   font-weight: 700;
   color: #1d2129;
   line-height: 1.2;
@@ -379,18 +393,21 @@ onUnmounted(() => {
 
 .kpi-sparkline {
   width: 100%;
-  height: 58px;
+  flex: 1;
+  min-height: 44px;
 }
 
 .chart-canvas {
   width: 100%;
-  height: 300px;
+  flex: 1;
+  min-height: 120px;
   cursor: pointer;
 }
 
 .table-wrap {
   overflow: auto;
-  max-height: 300px;
+  flex: 1;
+  min-height: 0;
 }
 
 .mini-olap-table {

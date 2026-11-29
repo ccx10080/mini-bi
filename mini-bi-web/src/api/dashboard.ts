@@ -5,6 +5,11 @@ export interface DashboardCardConfig {
   title: string
   viewType: 'table' | 'chart' | 'kpi'
   span: number
+  /** 12 栅格坐标：列起点 (0..11)、行起点 (0..N)、宽度 (3..12)、高度 (3..20) */
+  x?: number
+  y?: number
+  w?: number
+  h?: number
   modelId: string
   reportId?: string
   query: Record<string, any>

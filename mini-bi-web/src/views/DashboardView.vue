@@ -74,6 +74,9 @@
         <a-button v-if="editMode" size="small" type="outline" @click="openAddCardDrawer">
           + 报表卡片
         </a-button>
+        <a-button v-if="editMode && layout.cards.length > 0" size="small" @click="compactGrid">
+          自动整理
+        </a-button>
         <a-button
           v-if="canEditCurrent || !currentDashId"
           size="small"
@@ -105,43 +108,24 @@
       </a-space>
       <a-button size="mini" type="primary" @click="crossFilter = null">清除联动</a-button>
     </div>
+    <div v-else-if="editMode && layout.cards.length > 0" class="cross-hint edit-hint">
+      编辑画布：按住卡片标题栏可自由拖拽换位，拖动卡片右侧、底部或右下角手柄可自由缩放尺寸，完成后点击「保存看板」。
+    </div>
     <div v-else-if="!editMode && layout.cards.length > 0" class="cross-hint">
       提示：点击任意柱状图、饼图或折线图中的数据点，即可触发全屏图表交叉联动筛选。
     </div>
 
-    <!-- 12 列自由编排栅格画布 -->
-    <div v-if="layout.cards.length > 0" class="dash-grid" :class="{ 'is-editing': editMode }">
-      <div
-        v-for="(card, idx) in layout.cards"
-        :key="card.cardId"
-        class="mini-card dash-card"
-        :class="{ 'is-cross-source': crossFilter?.sourceCardId === card.cardId }"
-        :style="{ gridColumn: `span ${card.span || 6}` }"
-      >
-        <div class="dash-card-hdr">
-          <div class="card-title-wrap">
-            <a-input v-if="editMode" v-model="card.title" size="mini" style="width: 190px" />
-            <span v-else class="card-title">{{ card.title }}</span>
-            <a-tag size="small" :color="cardTagColor(card.viewType)">
-              {{ cardTagLabel(card.viewType) }}
-            </a-tag>
-          </div>
-
-          <a-space v-if="editMode" size="mini">
-            <a-radio-group v-model="card.span" type="button" size="mini">
-              <a-radio :value="4">1/3</a-radio>
-              <a-radio :value="6">1/2</a-radio>
-              <a-radio :value="8">2/3</a-radio>
-              <a-radio :value="12">全宽</a-radio>
-            </a-radio-group>
-            <a-button v-if="idx > 0" size="mini" @click="moveCard(idx, -1)">←</a-button>
-            <a-button v-if="idx < layout.cards.length - 1" size="mini" @click="moveCard(idx, 1)">→</a-button>
-            <a-button size="mini" status="danger" type="text" @click="layout.cards.splice(idx, 1)">移除</a-button>
-          </a-space>
-
-          <a-link v-else style="font-size: 12px" @click="jumpToExplore(card)">去探索 →</a-link>
-        </div>
-
+    <!-- 12 列自由拖拽与边角缩放栅格画布 -->
+    <DashboardGridCanvas
+      v-if="layout.cards.length > 0"
+      ref="gridRef"
+      :cards="layout.cards"
+      :edit-mode="editMode"
+      :cross-filter-source-id="crossFilter?.sourceCardId || null"
+      @remove="removeCard"
+      @explore="jumpToExplore"
+    >
+      <template #default="{ card }">
         <ReportCardRenderer
           :card="card"
           :start-month="layout.startMonth"
@@ -150,8 +134,8 @@
           :cross-filter="crossFilter"
           @cross-filter="onCardCrossFilter"
         />
-      </div>
-    </div>
+      </template>
+    </DashboardGridCanvas>
 
     <div v-else class="mini-card empty-dash">
       <a-empty description="当前看板暂无卡片，点击「+ KPI 指标卡」或「+ 报表卡片」开始编排" />
@@ -239,6 +223,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@arco-design/web-vue'
+import DashboardGridCanvas from '@/components/DashboardGridCanvas.vue'
+import { ensureCardCoordinates } from '@/utils/gridLayout'
 import ReportCardRenderer, { type CrossFilterPayload } from '@/components/ReportCardRenderer.vue'
 import ShareAssetModal from '@/components/ShareAssetModal.vue'
 import { getSavedUser } from '@/api/http'
@@ -268,6 +254,7 @@ const saving = ref(false)
 const refreshTick = ref(0)
 const shareVisible = ref(false)
 const crossFilter = ref<CrossFilterPayload | null>(null)
+const gridRef = ref<InstanceType<typeof DashboardGridCanvas> | null>(null)
 
 const addCardDrawerVisible = ref(false)
 const savedReports = ref<SavedReportSummary[]>([])
@@ -306,16 +293,13 @@ const filteredReports = computed(() => {
   return savedReports.value.filter((r) => r.report_name.toLowerCase().includes(kw))
 })
 
-function cardTagLabel(vt: string) {
-  if (vt === 'kpi') return 'KPI'
-  if (vt === 'chart') return '图表'
-  return '交叉表'
+function compactGrid() {
+  gridRef.value?.compact()
+  Message.success('已自动整理卡片布局')
 }
 
-function cardTagColor(vt: string) {
-  if (vt === 'kpi') return 'green'
-  if (vt === 'chart') return 'arcoblue'
-  return 'purple'
+function removeCard(idx: number) {
+  layout.cards.splice(idx, 1)
 }
 
 function onCardCrossFilter(payload: CrossFilterPayload) {
@@ -375,11 +359,13 @@ function confirmAddKpiCard() {
     Message.warning('请填写标题并选择核心指标')
     return false
   }
-  layout.cards.unshift({
+  layout.cards.push({
     cardId: 'card_kpi_' + Date.now(),
     title: kpiForm.title.trim(),
     viewType: 'kpi',
     span: kpiForm.span,
+    w: kpiForm.span,
+    h: 4,
     modelId: kpiForm.modelId,
     query: {
       kpi: kpiForm.kpi,
@@ -387,6 +373,7 @@ function confirmAddKpiCard() {
       unit: kpiForm.unit
     }
   })
+  ensureCardCoordinates(layout.cards)
   kpiModalVisible.value = false
   Message.success(`已添加 KPI 指标卡：${kpiForm.title}`)
 }
@@ -429,6 +416,7 @@ async function loadDashboardDetail(dashId: string) {
     layout.startMonth = res.dashboard.layout.startMonth || ''
     layout.endMonth = res.dashboard.layout.endMonth || ''
     layout.cards = Array.isArray(res.dashboard.layout.cards) ? [...res.dashboard.layout.cards] : []
+    ensureCardCoordinates(layout.cards)
     crossFilter.value = null
     refreshTick.value++
   } catch (e: unknown) {
@@ -450,14 +438,6 @@ function openNewDashboard() {
 
 function triggerRefresh() {
   refreshTick.value++
-}
-
-function moveCard(idx: number, delta: number) {
-  const target = idx + delta
-  if (target < 0 || target >= layout.cards.length) return
-  const tmp = layout.cards[idx]
-  layout.cards[idx] = layout.cards[target]
-  layout.cards[target] = tmp
 }
 
 async function openAddCardDrawer() {
@@ -485,10 +465,13 @@ async function addSavedReportCard(reportId: string) {
       title: r.report_name,
       viewType,
       span: 6,
+      w: 6,
+      h: 8,
       modelId: r.dset_id,
       reportId: r.report_id,
       query: cardQuery
     })
+    ensureCardCoordinates(layout.cards)
     Message.success(`已加入画布：${r.report_name}`)
   } catch (e: unknown) {
     Message.error((e as Error).message)
@@ -502,13 +485,17 @@ async function handleSaveDashboard() {
   }
   saving.value = true
   try {
+    ensureCardCoordinates(layout.cards)
     const res = await saveDashboard({
       dash_id: currentDashId.value || undefined,
       dash_name: dashName.value.trim(),
       layout: {
         startMonth: layout.startMonth,
         endMonth: layout.endMonth,
-        cards: layout.cards
+        cards: layout.cards.map((c) => ({
+          ...c,
+          span: c.w ?? c.span ?? 6
+        }))
       }
     })
     currentDashId.value = res.dashboard.dash_id
@@ -589,54 +576,8 @@ onMounted(loadDashboards)
   padding: 0 4px;
 }
 
-.dash-grid {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.dash-grid.is-editing {
-  padding: 12px;
-  border-radius: 10px;
-  border: 1.5px dashed #94bfff;
-  background: rgba(232, 243, 255, 0.25);
-}
-
-.dash-card {
-  padding: 14px 18px 16px;
-  display: flex;
-  flex-direction: column;
-  transition: box-shadow 0.16s, border-color 0.16s;
-}
-
-.dash-card:hover {
-  border-color: #bedaff;
-  box-shadow: var(--mini-shadow-md);
-}
-
-.dash-card.is-cross-source {
-  border-color: #165dff;
-  box-shadow: 0 0 0 2px rgba(22, 93, 255, 0.12);
-}
-
-.dash-card-hdr {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.card-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.card-title {
-  font-size: 15px;
-  font-weight: 600;
+.edit-hint {
+  color: #165dff;
 }
 
 .empty-dash {

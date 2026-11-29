@@ -44,20 +44,20 @@ public class DashboardRepository {
             return;
         }
 
-        Map<String, Object> k1 = card("card_kpi_sales", "累计销售额", "kpi", 4, MetaRepository.DEFAULT_DSET_ID,
+        Map<String, Object> k1 = card("card_kpi_sales", "累计销售额", "kpi", 0, 0, 4, 4, MetaRepository.DEFAULT_DSET_ID,
                 Map.of("kpi", "amount", "trendDim", "ym", "unit", "万元"));
-        Map<String, Object> k2 = card("card_kpi_qty", "累计销量", "kpi", 4, MetaRepository.DEFAULT_DSET_ID,
+        Map<String, Object> k2 = card("card_kpi_qty", "累计销量", "kpi", 4, 0, 4, 4, MetaRepository.DEFAULT_DSET_ID,
                 Map.of("kpi", "qty", "trendDim", "ym", "unit", "件"));
-        Map<String, Object> k3 = card("card_kpi_east", "重点品类销售额（电子产品）", "kpi", 4, MetaRepository.DEFAULT_DSET_ID,
+        Map<String, Object> k3 = card("card_kpi_east", "重点品类销售额（电子产品）", "kpi", 8, 0, 4, 4, MetaRepository.DEFAULT_DSET_ID,
                 Map.of("kpi", "amount", "trendDim", "ym", "unit", "万元", "dimFilters", Map.of("cat_id", List.of("C1"))));
 
-        Map<String, Object> c1 = card("card_trend", "月度区域销售趋势", "chart", 8, MetaRepository.DEFAULT_DSET_ID,
+        Map<String, Object> c1 = card("card_trend", "月度区域销售趋势", "chart", 0, 4, 8, 8, MetaRepository.DEFAULT_DSET_ID,
                 Map.of("chartType", "line", "xDim", "ym", "seriesDim", "region_id", "kpi", "amount"));
-        Map<String, Object> c2 = card("card_pie", "品类销售占比", "chart", 4, MetaRepository.DEFAULT_DSET_ID,
+        Map<String, Object> c2 = card("card_pie", "品类销售占比", "chart", 8, 4, 4, 8, MetaRepository.DEFAULT_DSET_ID,
                 Map.of("chartType", "pie", "xDim", "cat_id", "seriesDim", "none", "kpi", "amount"));
-        Map<String, Object> c3 = card("card_city", "城市销售额排名", "chart", 6, MetaRepository.DEFAULT_DSET_ID,
+        Map<String, Object> c3 = card("card_city", "城市销售额排名", "chart", 0, 12, 6, 8, MetaRepository.DEFAULT_DSET_ID,
                 Map.of("chartType", "column", "xDim", "city", "seriesDim", "none", "kpi", "amount"));
-        Map<String, Object> c4 = card("card_pivot", "大区×品类多维透视汇总", "table", 6, MetaRepository.DEFAULT_DSET_ID,
+        Map<String, Object> c4 = card("card_pivot", "大区×品类多维透视汇总", "table", 6, 12, 6, 8, MetaRepository.DEFAULT_DSET_ID,
                 Map.of(
                         "rows", Arrays.asList("region_id", "cat_id"),
                         "cols", Collections.emptyList(),
@@ -215,13 +215,18 @@ public class DashboardRepository {
                 .update();
     }
 
-    private static Map<String, Object> card(String id, String title, String viewType, int span,
+    private static Map<String, Object> card(String id, String title, String viewType,
+                                            int x, int y, int w, int h,
                                             String modelId, Map<String, Object> query) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("cardId", id);
         m.put("title", title);
         m.put("viewType", viewType);
-        m.put("span", span);
+        m.put("span", w);
+        m.put("x", x);
+        m.put("y", y);
+        m.put("w", w);
+        m.put("h", h);
         m.put("modelId", modelId);
         m.put("query", query);
         return m;
