@@ -3,26 +3,26 @@
     <div class="vtable-toolbar">
       <a-space wrap size="small">
         <a-radio-group v-model="displayMode" type="button" size="mini">
-          <a-radio value="flat">平铺合并模式</a-radio>
-          <a-radio value="tree">树形折叠模式</a-radio>
+          <a-radio value="flat">平铺合并</a-radio>
+          <a-radio value="tree">树形折叠</a-radio>
         </a-radio-group>
 
-        <a-checkbox v-model="enableCondFormat" style="font-size: 12px">条件格式与热力色阶</a-checkbox>
+        <a-checkbox v-model="enableCondFormat" style="font-size: 12px">条件格式</a-checkbox>
 
         <a-button
           size="mini"
-          :type="stressMode ? 'primary' : 'outline'"
+          :type="stressMode ? 'primary' : 'text'"
           @click="toggleStressMode"
         >
-          {{ stressMode ? '退出 10,000 行压测' : '万级行压测 (10,000 行)' }}
+          {{ stressMode ? '退出 10k 压测' : '万级行压测' }}
         </a-button>
+      </a-space>
 
-        <a-tag color="arcoblue" size="small">
+      <a-space size="small">
+        <span class="vtable-meta tabular-nums">
           {{ renderedRowCount.toLocaleString() }} 行 · {{ renderMs }} ms
-        </a-tag>
-        <span class="vtable-tip">
-          拖拽表头调列宽 · 框选 Ctrl+C 复制 · 点击指标穿透明细
         </span>
+        <span class="vtable-tip">拖表头调列宽 · 点击数值穿透明细</span>
       </a-space>
     </div>
 
@@ -410,7 +410,7 @@ onUnmounted(() => {
 .vtable-wrapper {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .vtable-toolbar {
@@ -419,6 +419,16 @@ onUnmounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
+  padding: 5px 10px;
+  border-radius: calc(var(--mini-radius) * 0.5);
+  background: var(--mini-surface-subtle);
+  border: 1px solid var(--mini-border);
+}
+
+.vtable-meta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mini-primary);
 }
 
 .vtable-tip {
@@ -428,8 +438,8 @@ onUnmounted(() => {
 
 .vtable-canvas {
   width: 100%;
-  height: 500px;
-  border-radius: 6px;
+  height: 520px;
+  border-radius: calc(var(--mini-radius) * 0.5);
   overflow: hidden;
 }
 </style>

@@ -1,13 +1,13 @@
 <template>
   <div class="explore-page">
-    <!-- 顶部极简工具栏：模型选择 + 当前报表 + 自动查询开关 + 报表操作 -->
+    <!-- 顶部精简操作栏 -->
     <div class="mini-card top-bar">
-      <a-space wrap size="medium">
-        <span class="bar-label">分析模型</span>
+      <div class="top-bar-left">
+        <span class="section-title bar-title">多维探索</span>
         <a-select
           v-model="currentModelId"
           size="small"
-          style="width: 240px"
+          style="width: 224px"
           placeholder="选择语义模型"
           allow-search
           @change="onModelChange"
@@ -19,29 +19,34 @@
         <a-tag v-if="currentReportName" color="arcoblue" size="small" closable @close="clearLoadedReport">
           {{ currentReportName }}
         </a-tag>
-      </a-space>
+      </div>
 
       <a-space wrap size="small">
-        <a-checkbox v-model="autoQuery" style="font-size: 12px">即时自动查询</a-checkbox>
+        <a-checkbox v-model="autoQuery" class="auto-chk">自动查询</a-checkbox>
         <a-button type="primary" size="small" :loading="loading" @click="runActive">刷新</a-button>
-        <a-button size="small" @click="openReportsModal">打开报表</a-button>
-        <a-button v-if="!isViewer" size="small" @click="openSaveModal">
+        <a-button size="small" type="secondary" @click="openReportsModal">打开</a-button>
+        <a-button v-if="!isViewer" size="small" type="secondary" @click="openSaveModal">
           {{ canEditReport || !currentReportId ? '保存' : '另存为' }}
         </a-button>
-        <a-button v-if="!isViewer && currentReportId && canEditReport" size="small" @click="shareModalVisible = true">
+        <a-button v-if="!isViewer && currentReportId && canEditReport" size="small" type="secondary" @click="shareModalVisible = true">
           分享
         </a-button>
-        <a-button size="small" :loading="exporting" @click="handleExportCsv">导出 CSV</a-button>
+        <a-button size="small" type="outline" :loading="exporting" @click="handleExportCsv">导出 CSV</a-button>
       </a-space>
     </div>
 
     <div class="explore-workspace">
-      <!-- 左侧：现代化字段面板（支持拖拽与点击快捷加入行/列/指标/筛选） -->
+      <!-- 左侧：清爽字段面板 -->
       <aside class="mini-card field-panel">
+        <div class="panel-hdr">
+          <span class="section-title panel-title">字段列表</span>
+          <span class="panel-count">{{ modelDimensions.length + modelMetrics.length }} 项</span>
+        </div>
+
         <a-input-search
           v-model="fieldSearch"
           size="small"
-          placeholder="搜索维度或指标..."
+          placeholder="搜索维度 / 指标..."
           allow-clear
           style="margin-bottom: 12px"
         />
@@ -95,182 +100,204 @@
         </div>
       </aside>
 
-      <!-- 右侧：顶部横向拖拽槽位 + 超宽结果画布 -->
+      <!-- 右侧：2x2 紧凑分析槽位 + 一体化数据画布 -->
       <section class="canvas-col">
-        <!-- 横向槽位条（行 / 列 / 指标 / 筛选，支持拖放） -->
+        <!-- 紧凑 2x2 槽位矩阵（节省一半纵向高度） -->
         <div class="mini-card shelves-card">
-          <!-- 行维度槽位 -->
-          <div
-            class="shelf-row"
-            :class="{ 'drop-over': dropTarget === 'rows' }"
-            @dragover.prevent="dropTarget = 'rows'"
-            @dragleave="dropTarget = ''"
-            @drop.prevent="onDrop('rows')"
-          >
-            <span class="shelf-label">行维度</span>
-            <div class="shelf-pills">
-              <span v-if="state.rows.length === 0" class="shelf-placeholder">点击或拖拽左侧维度到此处</span>
-              <span v-for="(col, idx) in state.rows" :key="col" class="shelf-pill dim-pill">
-                <span>{{ fieldLabel(col) }}</span>
-                <button class="pill-btn" title="切换升/降序" @click="toggleSort(col)">
-                  {{ state.dimSorts[col] === 'desc' ? '↓' : '↑' }}
-                </button>
-                <button v-if="idx > 0" class="pill-btn" title="左移" @click="moveItem(state.rows, idx, -1)">‹</button>
-                <button v-if="idx < state.rows.length - 1" class="pill-btn" title="右移" @click="moveItem(state.rows, idx, 1)">›</button>
-                <button class="pill-btn close" @click="removeFromShelf('rows', col)">×</button>
-              </span>
+          <div class="shelves-grid">
+            <!-- 行维度 -->
+            <div
+              class="shelf-cell"
+              :class="{ 'drop-over': dropTarget === 'rows' }"
+              @dragover.prevent="dropTarget = 'rows'"
+              @dragleave="dropTarget = ''"
+              @drop.prevent="onDrop('rows')"
+            >
+              <span class="shelf-label">行维度</span>
+              <div class="shelf-pills">
+                <span v-if="state.rows.length === 0" class="shelf-placeholder">点击或拖入维度</span>
+                <span v-for="(col, idx) in state.rows" :key="col" class="shelf-pill dim-pill">
+                  <span>{{ fieldLabel(col) }}</span>
+                  <button class="pill-btn" title="切换升/降序" @click="toggleSort(col)">
+                    {{ state.dimSorts[col] === 'desc' ? '↓' : '↑' }}
+                  </button>
+                  <button v-if="idx > 0" class="pill-btn" title="左移" @click="moveItem(state.rows, idx, -1)">‹</button>
+                  <button v-if="idx < state.rows.length - 1" class="pill-btn" title="右移" @click="moveItem(state.rows, idx, 1)">›</button>
+                  <button class="pill-btn close" @click="removeFromShelf('rows', col)">×</button>
+                </span>
+              </div>
             </div>
-            <div class="shelf-extras">
-              <a-checkbox v-model="state.subtotal" style="font-size: 12px">总计</a-checkbox>
-              <a-checkbox v-model="state.rowSubtotals" :disabled="state.rows.length < 2" style="font-size: 12px">小计</a-checkbox>
-              <a-input-number v-model="state.topN" size="mini" :min="1" :max="500" style="width: 68px" placeholder="Top" />
-            </div>
-          </div>
 
-          <!-- 列维度槽位 -->
-          <div
-            class="shelf-row"
-            :class="{ 'drop-over': dropTarget === 'cols' }"
-            @dragover.prevent="dropTarget = 'cols'"
-            @dragleave="dropTarget = ''"
-            @drop.prevent="onDrop('cols')"
-          >
-            <span class="shelf-label">列维度</span>
-            <div class="shelf-pills">
-              <span v-if="state.cols.length === 0" class="shelf-placeholder">拖拽维度到此处展开为多级列头（可选）</span>
-              <span v-for="(col, idx) in state.cols" :key="col" class="shelf-pill dim-pill">
-                <span>{{ fieldLabel(col) }}</span>
-                <button class="pill-btn" title="切换升/降序" @click="toggleSort(col)">
-                  {{ state.dimSorts[col] === 'desc' ? '↓' : '↑' }}
-                </button>
-                <button v-if="idx > 0" class="pill-btn" @click="moveItem(state.cols, idx, -1)">‹</button>
-                <button v-if="idx < state.cols.length - 1" class="pill-btn" @click="moveItem(state.cols, idx, 1)">›</button>
-                <button class="pill-btn close" @click="removeFromShelf('cols', col)">×</button>
-              </span>
+            <!-- 列维度 -->
+            <div
+              class="shelf-cell"
+              :class="{ 'drop-over': dropTarget === 'cols' }"
+              @dragover.prevent="dropTarget = 'cols'"
+              @dragleave="dropTarget = ''"
+              @drop.prevent="onDrop('cols')"
+            >
+              <span class="shelf-label">列维度</span>
+              <div class="shelf-pills">
+                <span v-if="state.cols.length === 0" class="shelf-placeholder">拖入展开多级列头（可选）</span>
+                <span v-for="(col, idx) in state.cols" :key="col" class="shelf-pill dim-pill">
+                  <span>{{ fieldLabel(col) }}</span>
+                  <button class="pill-btn" title="切换升/降序" @click="toggleSort(col)">
+                    {{ state.dimSorts[col] === 'desc' ? '↓' : '↑' }}
+                  </button>
+                  <button v-if="idx > 0" class="pill-btn" @click="moveItem(state.cols, idx, -1)">‹</button>
+                  <button v-if="idx < state.cols.length - 1" class="pill-btn" @click="moveItem(state.cols, idx, 1)">›</button>
+                  <button class="pill-btn close" @click="removeFromShelf('cols', col)">×</button>
+                </span>
+              </div>
+              <button class="shelf-ghost-btn" title="行列互换" @click="swapRowsCols">⇄</button>
             </div>
-            <div class="shelf-extras">
-              <a-button size="mini" type="text" @click="swapRowsCols">⇄ 行列互换</a-button>
-            </div>
-          </div>
 
-          <!-- 指标与衍生计算槽位 -->
-          <div
-            class="shelf-row"
-            :class="{ 'drop-over': dropTarget === 'kpis' }"
-            @dragover.prevent="dropTarget = 'kpis'"
-            @dragleave="dropTarget = ''"
-            @drop.prevent="onDrop('kpis')"
-          >
-            <span class="shelf-label">指标</span>
-            <div class="shelf-pills">
-              <span v-if="state.kpis.length === 0" class="shelf-placeholder">点击或拖拽左侧绿色指标到此处</span>
-              <span v-for="col in state.kpis" :key="col" class="shelf-pill metric-pill">
-                <span>{{ fieldLabel(col) }}</span>
-                <button class="pill-btn close" @click="removeFromShelf('kpis', col)">×</button>
-              </span>
+            <!-- 指标 -->
+            <div
+              class="shelf-cell"
+              :class="{ 'drop-over': dropTarget === 'kpis' }"
+              @dragover.prevent="dropTarget = 'kpis'"
+              @dragleave="dropTarget = ''"
+              @drop.prevent="onDrop('kpis')"
+            >
+              <span class="shelf-label">指标</span>
+              <div class="shelf-pills">
+                <span v-if="state.kpis.length === 0" class="shelf-placeholder">点击或拖入指标</span>
+                <span v-for="col in state.kpis" :key="col" class="shelf-pill metric-pill">
+                  <span>{{ fieldLabel(col) }}</span>
+                  <button class="pill-btn close" @click="removeFromShelf('kpis', col)">×</button>
+                </span>
+              </div>
             </div>
-            <div class="shelf-extras">
-              <a-popover trigger="click" position="br">
-                <a-button size="mini" type="outline">
-                  衍生计算 {{ state.computes.length > 0 ? `(${state.computes.length})` : '' }}
-                </a-button>
-                <template #content>
-                  <div style="width: 240px">
-                    <a-checkbox-group v-model="state.computes" class="compute-pop-grid">
-                      <a-checkbox v-for="c in computeOptions" :key="c.value" :value="c.value">
-                        {{ c.label }}
-                      </a-checkbox>
-                    </a-checkbox-group>
-                  </div>
-                </template>
-              </a-popover>
-            </div>
-          </div>
 
-          <!-- 筛选与时间快捷条 -->
-          <div class="shelf-row filter-shelf">
-            <span class="shelf-label">筛选</span>
-            <div class="shelf-pills">
-              <template v-if="hasTimeDimension">
-                <a-space size="mini" wrap>
-                  <a-button
-                    v-for="p in timePresets"
-                    :key="p.label"
-                    size="mini"
-                    :type="state.startMonth === p.start && state.endMonth === p.end ? 'primary' : 'secondary'"
-                    @click="applyTimePreset(p.start, p.end)"
+            <!-- 筛选与时间范围（折叠为紧凑胶囊） -->
+            <div class="shelf-cell">
+              <span class="shelf-label">筛选</span>
+              <div class="shelf-pills">
+                <a-popover v-if="hasTimeDimension" trigger="click" position="bl">
+                  <button type="button" class="filter-chip time-chip">
+                    <span>时间：{{ timeRangeLabel }}</span>
+                    <span class="chip-caret">▾</span>
+                  </button>
+                  <template #content>
+                    <div class="time-pop">
+                      <div class="time-pop-presets">
+                        <a-button
+                          v-for="p in timePresets"
+                          :key="p.label"
+                          size="mini"
+                          :type="state.startMonth === p.start && state.endMonth === p.end ? 'primary' : 'secondary'"
+                          @click="applyTimePreset(p.start, p.end)"
+                        >
+                          {{ p.label }}
+                        </a-button>
+                      </div>
+                      <div class="time-pop-custom">
+                        <a-input v-model="state.startMonth" size="mini" placeholder="起始月 如 202501" />
+                        <span>~</span>
+                        <a-input v-model="state.endMonth" size="mini" placeholder="结束月 如 202506" />
+                      </div>
+                    </div>
+                  </template>
+                </a-popover>
+
+                <template v-for="(vals, dimKey) in state.dimFilters" :key="dimKey">
+                  <a-tag
+                    v-if="vals && vals.length > 0"
+                    color="orangered"
+                    size="small"
+                    closable
+                    @close="clearDimFilter(String(dimKey))"
                   >
-                    {{ p.label }}
-                  </a-button>
-                  <a-input v-model="state.startMonth" size="mini" style="width: 78px" placeholder="起" />
-                  <span style="color: #86909c">~</span>
-                  <a-input v-model="state.endMonth" size="mini" style="width: 78px" placeholder="止" />
-                </a-space>
-              </template>
+                    {{ fieldLabel(String(dimKey)) }}: {{ vals.join(', ') }}
+                  </a-tag>
+                </template>
 
-              <template v-for="(vals, dimKey) in state.dimFilters" :key="dimKey">
-                <a-tag
-                  v-if="vals && vals.length > 0"
-                  color="orangered"
-                  size="small"
-                  closable
-                  @close="clearDimFilter(String(dimKey))"
+                <span
+                  v-if="!hasTimeDimension && Object.keys(state.dimFilters).length === 0"
+                  class="shelf-placeholder"
                 >
-                  {{ fieldLabel(String(dimKey)) }}: {{ vals.join(', ') }}
-                </a-tag>
-              </template>
+                  点击左侧维度「筛」添加过滤
+                </span>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- 数据画布卡 -->
+        <!-- 一体化结果画布 -->
         <div class="mini-card canvas-card">
           <div class="canvas-header">
-            <a-space wrap size="small">
+            <div class="canvas-hdr-left">
               <a-radio-group v-model="viewMode" type="button" size="small" @change="onViewModeChange">
-                <a-radio value="table">多维交叉表</a-radio>
+                <a-radio value="table">交叉表</a-radio>
                 <a-radio value="line">折线图</a-radio>
                 <a-radio value="column">柱状图</a-radio>
                 <a-radio value="pie">饼图</a-radio>
               </a-radio-group>
 
-              <a-radio-group v-if="viewMode === 'table'" v-model="tableEngine" type="button" size="mini">
-                <a-radio value="vtable">VTable 画布</a-radio>
-                <a-radio value="native">原生表格</a-radio>
-              </a-radio-group>
+              <template v-if="viewMode === 'table'">
+                <div class="quick-calc-bar">
+                  <span class="quick-calc-lbl">表计算</span>
+                  <button
+                    v-for="qc in quickTableCalcs"
+                    :key="qc.value"
+                    type="button"
+                    class="quick-calc-pill"
+                    :class="{ 'is-on': state.computes.includes(qc.value) }"
+                    @click="toggleQuickCompute(qc.value)"
+                  >
+                    {{ qc.label }}
+                  </button>
+                </div>
 
-              <!-- Power BI 风格一键表计算（视觉计算快捷栏） -->
-              <div v-if="viewMode === 'table'" class="quick-calc-bar">
-                <span class="quick-calc-lbl">一键表计算</span>
-                <button
-                  v-for="qc in quickTableCalcs"
-                  :key="qc.value"
-                  type="button"
-                  class="quick-calc-pill"
-                  :class="{ 'is-on': state.computes.includes(qc.value) }"
-                  @click="toggleQuickCompute(qc.value)"
-                >
-                  {{ qc.label }}
-                </button>
-              </div>
+                <a-popover trigger="click" position="bl">
+                  <a-button size="mini" type="secondary">
+                    表格配置{{ state.computes.length > 0 ? ` (${state.computes.length})` : '' }} ▾
+                  </a-button>
+                  <template #content>
+                    <div class="table-cfg-pop">
+                      <div class="cfg-sec-title">汇总与行数</div>
+                      <div class="cfg-row">
+                        <a-checkbox v-model="state.subtotal">显示总计</a-checkbox>
+                        <a-checkbox v-model="state.rowSubtotals" :disabled="state.rows.length < 2">行内小计</a-checkbox>
+                      </div>
+                      <div class="cfg-row">
+                        <span class="cfg-lbl">Top N 截断</span>
+                        <a-input-number v-model="state.topN" size="mini" :min="1" :max="500" style="width: 96px" placeholder="不限" />
+                      </div>
+                      <div class="cfg-sec-title" style="margin-top: 10px">全部衍生计算</div>
+                      <a-checkbox-group v-model="state.computes" class="compute-pop-grid">
+                        <a-checkbox v-for="c in computeOptions" :key="c.value" :value="c.value">
+                          {{ c.label }}
+                        </a-checkbox>
+                      </a-checkbox-group>
+                      <div class="cfg-sec-title" style="margin-top: 10px">渲染引擎</div>
+                      <a-radio-group v-model="tableEngine" type="button" size="mini">
+                        <a-radio value="vtable">VTable 画布</a-radio>
+                        <a-radio value="native">原生表格</a-radio>
+                      </a-radio-group>
+                    </div>
+                  </template>
+                </a-popover>
+              </template>
 
               <template v-else>
-                <a-select v-model="chartState.xDim" size="mini" style="width: 118px" placeholder="横轴" @change="onManualChartDimChange">
+                <a-select v-model="chartState.xDim" size="mini" style="width: 112px" placeholder="横轴" @change="onManualChartDimChange">
                   <a-option v-for="d in modelDimensions" :key="d.colName" :value="d.colName">{{ d.label }}</a-option>
                 </a-select>
-                <a-select v-model="chartState.seriesDim" size="mini" style="width: 118px" placeholder="图例" @change="runChart">
+                <a-select v-model="chartState.seriesDim" size="mini" style="width: 112px" placeholder="图例" @change="runChart">
                   <a-option value="none">无图例</a-option>
                   <a-option v-for="d in modelDimensions" :key="d.colName" :value="d.colName">{{ d.label }}</a-option>
                 </a-select>
-                <a-select v-model="chartState.kpi" size="mini" style="width: 118px" placeholder="指标" @change="runChart">
+                <a-select v-model="chartState.kpi" size="mini" style="width: 112px" placeholder="指标" @change="runChart">
                   <a-option v-for="m in modelMetrics" :key="m.colName" :value="m.colName">{{ m.label }}</a-option>
                 </a-select>
               </template>
-            </a-space>
+            </div>
 
             <a-space size="small">
-              <span v-if="cacheStats" class="cache-text">
-                缓存命中率 {{ (cacheStats.hitRate * 100).toFixed(0) }}%
+              <span v-if="cacheStats" class="cache-text tabular-nums">
+                缓存命中 {{ (cacheStats.hitRate * 100).toFixed(0) }}%
               </span>
               <a-link v-if="lastSql" style="font-size: 12px" @click="showSql = !showSql">
                 {{ showSql ? '隐藏 SQL' : 'SQL' }}
@@ -625,6 +652,14 @@ const filteredMetrics = computed(() => {
 const hasTimeDimension = computed(() =>
   modelDimensions.value.some((d) => ['day', 'month', 'quarter', 'year'].includes(d.dimType))
 )
+
+const timeRangeLabel = computed(() => {
+  const matched = timePresets.find((p) => p.start === state.startMonth && p.end === state.endMonth)
+  if (matched) return matched.label
+  if (!state.startMonth && !state.endMonth) return '全部'
+  if (state.startMonth === state.endMonth) return state.startMonth
+  return `${state.startMonth || '不限'} ~ ${state.endMonth || '不限'}`
+})
 
 function fieldLabel(colName: string) {
   const f = (currentModel.value?.fields || []).find((x) => x.colName === colName)
@@ -1197,16 +1232,28 @@ onUnmounted(() => {
   gap: 10px;
 }
 
-.bar-label {
-  font-size: 13px;
-  font-weight: 500;
+.top-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bar-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mini-text);
+}
+
+.auto-chk {
+  font-size: 12px;
   color: var(--mini-muted);
 }
 
 .explore-workspace {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 12px;
   align-items: start;
 }
 
@@ -1218,38 +1265,57 @@ onUnmounted(() => {
   overflow-y: auto;
 }
 
+.panel-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.panel-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--mini-text);
+}
+
+.panel-count {
+  font-size: 11px;
+  color: var(--mini-muted);
+}
+
 .field-group {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .group-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.3px;
   color: var(--mini-muted);
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .dot {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
 }
 
 .dim-dot {
-  background: #165dff;
+  background: var(--mini-primary);
 }
 
 .metric-dot {
-  background: #009a29;
+  background: var(--mini-metric);
 }
 
 .field-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
 }
 
 .field-item {
@@ -1257,36 +1323,26 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 6px 9px;
-  border-radius: 6px;
+  padding: 6px 8px;
+  border-radius: calc(var(--mini-radius) * 0.5);
   font-size: 13px;
   cursor: grab;
   border: 1px solid transparent;
-  transition: background-color 0.14s, border-color 0.14s;
-}
-
-.dim-item {
-  background: #f5f8ff;
-  color: #1d2129;
+  background: transparent;
+  color: var(--mini-text);
+  transition: background-color 0.14s, border-color 0.14s, color 0.14s;
 }
 
 .dim-item:hover,
 .dim-item.is-active {
-  background: #e8f3ff;
-  border-color: #94bfff;
-  color: #165dff;
-}
-
-.metric-item {
-  background: #f4fbf5;
-  color: #1d2129;
+  background: var(--mini-primary-soft);
+  color: var(--mini-primary);
 }
 
 .metric-item:hover,
 .metric-item.is-active {
-  background: #e8ffea;
-  border-color: #7be188;
-  color: #009a29;
+  background: var(--mini-metric-soft);
+  color: var(--mini-metric);
 }
 
 .field-name {
@@ -1300,12 +1356,18 @@ onUnmounted(() => {
   display: flex;
   gap: 3px;
   flex-shrink: 0;
+  opacity: var(--mini-card-action-opacity, 1);
+  transition: opacity 0.14s;
+}
+
+.field-item:hover .field-acts {
+  opacity: 1;
 }
 
 .mini-act {
-  border: 1px solid #bedaff;
-  background: #ffffff;
-  color: #165dff;
+  border: 1px solid var(--mini-border);
+  background: var(--mini-card-bg);
+  color: var(--mini-primary);
   font-size: 11px;
   padding: 1px 5px;
   border-radius: 4px;
@@ -1313,15 +1375,16 @@ onUnmounted(() => {
 }
 
 .mini-act:hover {
-  background: #165dff;
+  background: var(--mini-primary);
+  border-color: var(--mini-primary);
   color: #ffffff;
 }
 
 .agg-tag {
   font-size: 10px;
-  color: #009a29;
-  background: #ffffff;
-  border: 1px solid #aff0b5;
+  font-weight: 600;
+  color: var(--mini-metric);
+  background: var(--mini-metric-soft);
   padding: 1px 5px;
   border-radius: 4px;
 }
@@ -1334,31 +1397,34 @@ onUnmounted(() => {
 }
 
 .shelves-card {
-  padding: 10px 14px;
-  display: flex;
-  flex-direction: column;
+  padding: 10px 12px;
+}
+
+.shelves-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
-.shelf-row {
+.shelf-cell {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 34px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: #f8fafd;
-  border: 1px dashed #dce3ef;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: calc(var(--mini-radius) * 0.55);
+  background: var(--mini-surface-subtle);
+  border: 1px solid var(--mini-border);
   transition: border-color 0.15s, background-color 0.15s;
 }
 
-.shelf-row.drop-over {
-  border-color: #165dff;
-  background: #e8f3ff;
+.shelf-cell.drop-over {
+  border: 1px dashed var(--mini-primary);
+  background: var(--mini-primary-soft);
 }
 
 .shelf-label {
-  width: 46px;
+  width: 42px;
   font-size: 12px;
   font-weight: 600;
   color: var(--mini-muted);
@@ -1370,41 +1436,46 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .shelf-placeholder {
   font-size: 12px;
-  color: #a9aeb8;
+  color: var(--mini-muted);
+  opacity: 0.7;
 }
 
 .shelf-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: 999px;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: calc(var(--mini-radius) * 0.6);
   font-size: 12px;
   font-weight: 500;
 }
 
 .dim-pill {
-  background: #165dff;
-  color: #ffffff;
+  background: var(--mini-primary-soft);
+  color: var(--mini-primary);
+  border: 1px solid rgba(79, 70, 229, 0.22);
 }
 
 .metric-pill {
-  background: #009a29;
-  color: #ffffff;
+  background: var(--mini-metric-soft);
+  color: var(--mini-metric);
+  border: 1px solid rgba(5, 150, 105, 0.24);
 }
 
 .pill-btn {
   border: none;
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
+  background: transparent;
+  color: inherit;
+  opacity: 0.72;
   border-radius: 50%;
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   font-size: 11px;
   line-height: 1;
   cursor: pointer;
@@ -1414,14 +1485,94 @@ onUnmounted(() => {
 }
 
 .pill-btn:hover {
-  background: rgba(255, 255, 255, 0.4);
+  opacity: 1;
+  background: rgba(148, 163, 184, 0.22);
 }
 
-.shelf-extras {
+.shelf-ghost-btn {
+  border: 1px solid var(--mini-border);
+  background: var(--mini-card-bg);
+  color: var(--mini-muted);
+  border-radius: 4px;
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shelf-ghost-btn:hover {
+  color: var(--mini-primary);
+  border-color: var(--mini-primary);
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: calc(var(--mini-radius) * 0.6);
+  border: 1px solid var(--mini-border);
+  background: var(--mini-card-bg);
+  color: var(--mini-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.filter-chip:hover {
+  border-color: var(--mini-primary);
+  color: var(--mini-primary);
+}
+
+.chip-caret {
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.time-pop {
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.time-pop-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.time-pop-custom {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  gap: 6px;
+}
+
+.table-cfg-pop {
+  width: 260px;
+}
+
+.cfg-sec-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mini-muted);
+  margin-bottom: 6px;
+}
+
+.cfg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.cfg-lbl {
+  color: var(--mini-muted);
 }
 
 .compute-pop-grid {
@@ -1431,8 +1582,8 @@ onUnmounted(() => {
 }
 
 .canvas-card {
-  padding: 14px 18px 18px;
-  min-height: 540px;
+  padding: 14px 16px 16px;
+  min-height: 560px;
 }
 
 .canvas-header {
@@ -1441,45 +1592,53 @@ onUnmounted(() => {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin-bottom: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--mini-border);
+}
+
+.canvas-hdr-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .quick-calc-bar {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: #f7f9fc;
-  border: 1px solid #e5e6eb;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: calc(var(--mini-radius) * 0.55);
+  background: var(--mini-surface-subtle);
+  border: 1px solid var(--mini-border);
 }
 
 .quick-calc-lbl {
   font-size: 11px;
   font-weight: 600;
-  color: #4e5969;
-  margin-right: 2px;
+  color: var(--mini-muted);
+  padding: 0 4px;
 }
 
 .quick-calc-pill {
-  border: 1px solid #d9e2f3;
-  background: #ffffff;
-  color: #4e5969;
-  border-radius: 999px;
-  padding: 2px 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mini-text);
+  border-radius: calc(var(--mini-radius) * 0.45);
+  padding: 2px 8px;
   font-size: 12px;
   cursor: pointer;
   transition: all 0.14s;
 }
 
 .quick-calc-pill:hover {
-  border-color: #165dff;
-  color: #165dff;
+  color: var(--mini-primary);
+  background: var(--mini-primary-soft);
 }
 
 .quick-calc-pill.is-on {
-  background: #165dff;
-  border-color: #165dff;
+  background: var(--mini-primary);
   color: #ffffff;
   font-weight: 500;
 }
@@ -1496,24 +1655,20 @@ onUnmounted(() => {
 .olap-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
 }
 
 .olap-table th,
 .olap-table td {
-  border: 1px solid var(--mini-border);
-  padding: 8px 12px;
+  border: 1px solid var(--mini-table-border);
   white-space: nowrap;
 }
 
 .olap-table th {
-  background: #f7f8fa;
   font-weight: 600;
   text-align: center;
 }
 
 .olap-table td.row-hdr {
-  background: #fafbfc;
   font-weight: 500;
 }
 
@@ -1523,18 +1678,16 @@ onUnmounted(() => {
 }
 
 .olap-table td.kpi-cell:hover {
-  background: #fef9c3;
+  background: var(--mini-primary-soft);
 }
 
 .olap-table td.sum-cell {
-  background: #e8f3ff;
   font-weight: 600;
 }
 
 .olap-table td.group-sum-cell {
-  background: #f2f7ff;
   font-weight: 600;
-  color: #165dff;
+  color: var(--mini-primary);
 }
 
 .drill-bar {
@@ -1544,9 +1697,9 @@ onUnmounted(() => {
   gap: 8px;
   padding: 6px 10px;
   margin-bottom: 10px;
-  border-radius: 6px;
-  background: #f2f7ff;
-  border: 1px solid #bedaff;
+  border-radius: calc(var(--mini-radius) * 0.5);
+  background: var(--mini-primary-soft);
+  border: 1px solid var(--mini-primary);
   font-size: 12px;
 }
 
@@ -1558,7 +1711,7 @@ onUnmounted(() => {
 }
 
 .crumb-link {
-  color: #165dff;
+  color: var(--mini-primary);
   cursor: pointer;
 }
 
@@ -1567,13 +1720,13 @@ onUnmounted(() => {
 }
 
 .crumb-sep {
-  color: #86909c;
+  color: var(--mini-muted);
   margin-left: 3px;
 }
 
 .crumb-cur {
   font-weight: 600;
-  color: #1d2129;
+  color: var(--mini-text);
 }
 
 .chart-box {
@@ -1590,14 +1743,10 @@ onUnmounted(() => {
 .sql-preview {
   margin-top: 14px;
   padding: 12px;
-  border-radius: 6px;
-  background: #1d2129;
-  color: #e5e6eb;
+  border-radius: calc(var(--mini-radius) * 0.5);
+  background: #0f172a;
+  color: #e2e8f0;
   font-size: 12px;
   overflow-x: auto;
-}
-
-.detail-tags {
-  margin-bottom: 12px;
 }
 </style>
