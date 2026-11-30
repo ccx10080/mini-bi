@@ -22,3 +22,4 @@ mini-bi-server/data/
 *.iml
 .vscode/
 *.log
+*.pid
