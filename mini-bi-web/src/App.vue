@@ -8,9 +8,10 @@
           <MiniBiLogo />
         </div>
 
+        <!-- 精简主导航：3 个核心分析入口 + 1 个「数据与管理」聚合菜单 -->
         <nav class="topbar-nav">
           <router-link
-            v-for="item in visibleNavItems"
+            v-for="item in primaryNavItems"
             :key="item.path"
             :to="item.path"
             class="nav-item"
@@ -18,26 +19,47 @@
           >
             {{ item.label }}
           </router-link>
+
+          <a-dropdown trigger="click" position="bl">
+            <button type="button" class="nav-item nav-dropdown-btn" :class="{ active: isManageActive }">
+              <span>{{ activeManageLabel }}</span>
+              <span class="nav-caret">▾</span>
+            </button>
+            <template #content>
+              <a-doption
+                v-for="m in manageNavItems"
+                :key="m.path"
+                @click="router.push(m.path)"
+              >
+                <div class="manage-opt">
+                  <span class="manage-opt-title">{{ m.label }}</span>
+                  <span class="manage-opt-desc">{{ m.desc }}</span>
+                </div>
+              </a-doption>
+            </template>
+          </a-dropdown>
         </nav>
 
         <div class="topbar-right">
-          <!-- 现代极简 / 经典商务 分段主题切换器 -->
+          <!-- 紧凑分段风格切换器 -->
           <div class="theme-segment" role="group" aria-label="视觉风格切换">
             <button
               type="button"
               class="seg-btn"
               :class="{ active: themeStyle === 'modern' }"
+              title="现代极简风格"
               @click="setThemeStyle('modern')"
             >
-              现代极简
+              极简
             </button>
             <button
               type="button"
               class="seg-btn"
               :class="{ active: themeStyle === 'business' }"
+              title="经典商务风格"
               @click="setThemeStyle('business')"
             >
-              经典商务
+              商务
             </button>
           </div>
 
@@ -55,9 +77,12 @@
             <div class="user-trigger">
               <span class="user-avatar">{{ currentUser.displayName.slice(0, 1) }}</span>
               <span class="user-name">{{ currentUser.displayName }}</span>
-              <a-tag :color="roleTagColor" size="small" bordered>{{ roleLabel }}</a-tag>
             </div>
             <template #content>
+              <div class="user-menu-hdr">
+                <span class="user-menu-name">{{ currentUser.displayName }}</span>
+                <a-tag :color="roleTagColor" size="small" bordered>{{ roleLabel }}</a-tag>
+              </div>
               <a-doption @click="router.push('/workbench')">我的工作台</a-doption>
               <a-doption v-if="currentUser.role === 'ADMIN'" @click="router.push('/permissions')">用户与权限管理</a-doption>
               <a-doption @click="handleLogout">切换账号 / 退出登录</a-doption>
@@ -122,18 +147,30 @@ onMounted(syncCurrentUser)
 
 const isLoginPage = computed(() => route.path === '/login')
 
-const visibleNavItems = computed(() => {
-  const base = [
-    { path: '/workbench', label: '我的工作台' },
-    { path: '/explore', label: '多维探索' },
-    { path: '/dashboard', label: '数据看板' },
-    { path: '/models', label: '数据模型' }
+const primaryNavItems = [
+  { path: '/workbench', label: '工作台' },
+  { path: '/explore', label: '多维探索' },
+  { path: '/dashboard', label: '数据看板' }
+]
+
+const manageNavItems = computed(() => {
+  const items = [
+    { path: '/models', label: '数据模型', desc: '管理星型语义模型与维度指标' }
   ]
   if (currentUser.value?.role === 'ADMIN') {
-    base.push({ path: '/datasources', label: '数据源' })
-    base.push({ path: '/permissions', label: '权限管理' })
+    items.push({ path: '/datasources', label: '数据源', desc: '配置数据库连接与表同步' })
+    items.push({ path: '/permissions', label: '权限管理', desc: '用户角色与行级数据权限 RLS' })
   }
-  return base
+  return items
+})
+
+const isManageActive = computed(() =>
+  manageNavItems.value.some((m) => isActive(m.path))
+)
+
+const activeManageLabel = computed(() => {
+  const hit = manageNavItems.value.find((m) => isActive(m.path))
+  return hit ? hit.label : '数据管理'
 })
 
 const roleTagColor = computed(() => {
@@ -169,7 +206,7 @@ function handleLogout() {
 }
 
 .topbar {
-  height: 56px;
+  height: 54px;
   background: var(--mini-topbar-bg);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--mini-topbar-border);
@@ -183,7 +220,7 @@ function handleLogout() {
   max-width: 1520px;
   height: 100%;
   margin: 0 auto;
-  padding: 0 22px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -204,12 +241,16 @@ function handleLogout() {
 .nav-item {
   display: inline-flex;
   align-items: center;
-  padding: 7px 15px;
-  border-radius: calc(var(--mini-radius) * 0.65);
+  gap: 4px;
+  padding: 6px 14px;
+  border-radius: calc(var(--mini-radius) * 0.6);
+  border: none;
+  background: transparent;
   font-size: 14px;
   font-weight: 500;
   color: var(--mini-topbar-nav);
   text-decoration: none;
+  cursor: pointer;
   transition: background-color 0.16s, color 0.16s;
 }
 
@@ -225,16 +266,40 @@ function handleLogout() {
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
 }
 
+.nav-caret {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.manage-opt {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+  min-width: 180px;
+}
+
+.manage-opt-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.manage-opt-desc {
+  font-size: 11px;
+  color: var(--mini-muted);
+  margin-top: 2px;
+}
+
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .theme-segment {
   display: inline-flex;
   align-items: center;
-  padding: 3px;
+  padding: 2px;
   border-radius: 999px;
   background: rgba(148, 163, 184, 0.18);
   border: 1px solid rgba(148, 163, 184, 0.25);
@@ -246,7 +311,7 @@ function handleLogout() {
   color: var(--mini-topbar-nav);
   font-size: 12px;
   font-weight: 500;
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: 999px;
   cursor: pointer;
   transition: all 0.16s ease;
@@ -261,12 +326,11 @@ function handleLogout() {
   background: var(--mini-primary);
   color: #ffffff;
   font-weight: 600;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.2);
 }
 
 .mode-toggle-btn {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   border: 1px solid rgba(148, 163, 184, 0.3);
   background: rgba(148, 163, 184, 0.14);
@@ -284,15 +348,15 @@ function handleLogout() {
 }
 
 .mode-icon {
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1;
 }
 
 .user-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px 4px 5px;
+  gap: 7px;
+  padding: 3px 10px 3px 4px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(148, 163, 184, 0.32);
@@ -306,8 +370,8 @@ function handleLogout() {
 }
 
 .user-avatar {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--mini-primary);
   color: #ffffff;
@@ -324,11 +388,26 @@ function handleLogout() {
   color: var(--mini-topbar-text);
 }
 
+.user-menu-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px 8px;
+  border-bottom: 1px solid var(--mini-border);
+  margin-bottom: 4px;
+}
+
+.user-menu-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .main-container {
   flex: 1;
   width: 100%;
   max-width: 1520px;
   margin: 0 auto;
-  padding: 18px 22px 28px;
+  padding: 16px 20px 26px;
 }
 </style>
