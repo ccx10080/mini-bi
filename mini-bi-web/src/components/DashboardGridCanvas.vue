@@ -45,14 +45,14 @@
           </a-tag>
         </div>
 
-        <a-space v-if="editMode" size="mini" @pointerdown.stop>
+        <a-space v-if="editMode" size="mini" class="grid-card-actions" @pointerdown.stop>
           <span class="coord-pill tabular-nums" title="当前栅格宽×高">
             {{ card.w ?? card.span ?? 6 }}×{{ card.h ?? defaultH(card) }}
           </span>
           <a-button size="mini" status="danger" type="text" @click="emit('remove', idx)">移除</a-button>
         </a-space>
 
-        <a-link v-else style="font-size: 12px; flex-shrink: 0" @click="emit('explore', card)">
+        <a-link v-else class="grid-card-actions" style="font-size: 12px; flex-shrink: 0" @click="emit('explore', card)">
           去探索 →
         </a-link>
       </div>

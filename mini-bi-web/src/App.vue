@@ -21,6 +21,36 @@
         </nav>
 
         <div class="topbar-right">
+          <!-- 现代极简 / 经典商务 分段主题切换器 -->
+          <div class="theme-segment" role="group" aria-label="视觉风格切换">
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: themeStyle === 'modern' }"
+              @click="setThemeStyle('modern')"
+            >
+              现代极简
+            </button>
+            <button
+              type="button"
+              class="seg-btn"
+              :class="{ active: themeStyle === 'business' }"
+              @click="setThemeStyle('business')"
+            >
+              经典商务
+            </button>
+          </div>
+
+          <!-- 浅色 / 深色模式一键切换 -->
+          <button
+            type="button"
+            class="mode-toggle-btn"
+            :title="colorMode === 'dark' ? '切换为浅色模式' : '切换为深色模式'"
+            @click="toggleColorMode"
+          >
+            <span class="mode-icon">{{ colorMode === 'dark' ? '☀' : '☾' }}</span>
+          </button>
+
           <a-dropdown v-if="currentUser" trigger="click" position="br">
             <div class="user-trigger">
               <span class="user-avatar">{{ currentUser.displayName.slice(0, 1) }}</span>
@@ -53,9 +83,11 @@ import { useRoute, useRouter } from 'vue-router'
 import MiniBiLogo from '@/components/MiniBiLogo.vue'
 import { fetchMe } from '@/api/auth'
 import { clearAuthSession, getSavedUser, getToken, updateSavedUser, type AuthUserInfo } from '@/api/http'
+import { useTheme } from '@/composables/useTheme'
 
 const route = useRoute()
 const router = useRouter()
+const { themeStyle, colorMode, setThemeStyle, toggleColorMode } = useTheme()
 
 const currentUser = ref<AuthUserInfo | null>(getSavedUser())
 
@@ -139,11 +171,12 @@ function handleLogout() {
 .topbar {
   height: 56px;
   background: var(--mini-topbar-bg);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid #dbe7fb;
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--mini-topbar-border);
   position: sticky;
   top: 0;
   z-index: 60;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .topbar-inner {
@@ -171,25 +204,88 @@ function handleLogout() {
 .nav-item {
   display: inline-flex;
   align-items: center;
-  padding: 7px 16px;
-  border-radius: 8px;
+  padding: 7px 15px;
+  border-radius: calc(var(--mini-radius) * 0.65);
   font-size: 14px;
   font-weight: 500;
-  color: #4e5969;
+  color: var(--mini-topbar-nav);
   text-decoration: none;
   transition: background-color 0.16s, color 0.16s;
 }
 
 .nav-item:hover {
-  color: #165dff;
-  background: rgba(22, 93, 255, 0.06);
+  color: var(--mini-topbar-nav-active-text);
+  background: var(--mini-topbar-nav-hover-bg);
 }
 
 .nav-item.active {
-  color: #165dff;
+  color: var(--mini-topbar-nav-active-text);
   font-weight: 600;
-  background: #ffffff;
-  box-shadow: 0 1px 3px rgba(22, 93, 255, 0.12);
+  background: var(--mini-topbar-nav-active-bg);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.theme-segment {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--mini-topbar-nav);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  white-space: nowrap;
+}
+
+.seg-btn:hover {
+  color: var(--mini-topbar-text);
+}
+
+.seg-btn.active {
+  background: var(--mini-primary);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.2);
+}
+
+.mode-toggle-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--mini-topbar-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.mode-toggle-btn:hover {
+  border-color: var(--mini-primary);
+  background: var(--mini-topbar-nav-hover-bg);
+}
+
+.mode-icon {
+  font-size: 14px;
+  line-height: 1;
 }
 
 .user-trigger {
@@ -198,22 +294,22 @@ function handleLogout() {
   gap: 8px;
   padding: 4px 10px 4px 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.85);
-  border: 1px solid #dbe7fb;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.32);
   cursor: pointer;
   transition: border-color 0.15s, background-color 0.15s;
 }
 
 .user-trigger:hover {
-  border-color: #94bfff;
-  background: #ffffff;
+  border-color: var(--mini-primary);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .user-avatar {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: #165dff;
+  background: var(--mini-primary);
   color: #ffffff;
   font-size: 12px;
   font-weight: 600;
@@ -225,7 +321,7 @@ function handleLogout() {
 .user-name {
   font-size: 13px;
   font-weight: 500;
-  color: #1d2129;
+  color: var(--mini-topbar-text);
 }
 
 .main-container {

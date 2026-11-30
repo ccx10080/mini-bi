@@ -3,7 +3,10 @@ import ArcoVue from '@arco-design/web-vue'
 import '@arco-design/web-vue/dist/arco.css'
 import App from './App.vue'
 import router from './router'
+import { initTheme } from './composables/useTheme'
 import './style.css'
+
+initTheme()
 
 const app = createApp(App)
 app.use(ArcoVue)

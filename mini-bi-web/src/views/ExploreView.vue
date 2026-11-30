@@ -453,6 +453,7 @@ import DetailDrillDrawer, { type DrillDetailRequest } from '@/components/DetailD
 import ShareAssetModal from '@/components/ShareAssetModal.vue'
 import VTablePivotRenderer from '@/components/VTablePivotRenderer.vue'
 import { getSavedUser } from '@/api/http'
+import { decorateEChartsOption, useTheme } from '@/composables/useTheme'
 import { getModel, listModels, type SemanticField, type SemanticModel } from '@/api/model'
 import { resolveDrillTargets, type DrillStep, type DrillTargetOption } from '@/utils/drillHierarchy'
 import {
@@ -530,9 +531,11 @@ const saveReportName = ref('')
 const reportsModalVisible = ref(false)
 const savedReports = ref<SavedReportSummary[]>([])
 
+const { themeStyle, colorMode } = useTheme()
 const chartEl = ref<HTMLElement | null>(null)
 let chartInstance: echarts.ECharts | null = null
 let lastExploreChartXKeys: string[] = []
+let lastExploreRawChartOpt: Record<string, any> | null = null
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let suppressAutoWatch = false
 
@@ -1024,7 +1027,8 @@ async function runChart() {
           exploreCtxMenu.visible = true
         })
       }
-      chartInstance.setOption({ color: ['#165DFF', '#3491FA', '#14C9C9', '#722ED1', '#F7BA1E'], ...chartOpt }, true)
+      lastExploreRawChartOpt = chartOpt
+      chartInstance.setOption(decorateEChartsOption(chartOpt), true)
       chartInstance.resize()
     }
     await refreshCache()
@@ -1151,6 +1155,15 @@ function clearLoadedReport() {
   currentReportName.value = ''
   canEditReport.value = true
 }
+
+watch(
+  () => [themeStyle.value, colorMode.value],
+  () => {
+    if (chartInstance && lastExploreRawChartOpt) {
+      chartInstance.setOption(decorateEChartsOption(lastExploreRawChartOpt), true)
+    }
+  }
+)
 
 function handleResize() {
   chartInstance?.resize()

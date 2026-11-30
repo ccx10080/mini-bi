@@ -109,6 +109,7 @@ import * as echarts from 'echarts'
 import ChartContextMenu from '@/components/ChartContextMenu.vue'
 import type { DrillDetailRequest } from '@/components/DetailDrillDrawer.vue'
 import type { DashboardCardConfig } from '@/api/dashboard'
+import { decorateEChartsOption, getSparklineAccent, useTheme } from '@/composables/useTheme'
 import type { SemanticField } from '@/api/model'
 import { queryOlapChart, queryOlapTable, type DataCell, type OlapTableResult } from '@/api/olap'
 import {
@@ -165,13 +166,49 @@ const ctxMenu = reactive({
   targets: [] as DrillTargetOption[]
 })
 
+const { themeStyle, colorMode } = useTheme()
+
 let chartInstance: echarts.ECharts | null = null
 let sparkInstance: echarts.ECharts | null = null
 let resizeObserver: ResizeObserver | null = null
 let fetchSeq = 0
 let lastChartXKeys: string[] = []
+let lastRawChartOpt: Record<string, any> | null = null
+let lastSparkPayload: { xLabels: string[]; rawPoints: number[] } | null = null
 
-const palette = ['#165DFF', '#3491FA', '#14C9C9', '#722ED1', '#F7BA1E']
+function applySparkOption() {
+  if (!sparkInstance || !lastSparkPayload) return
+  const accent = getSparklineAccent()
+  const isDark = colorMode.value === 'dark'
+  sparkInstance.setOption({
+    tooltip: {
+      trigger: 'axis',
+      confine: true,
+      backgroundColor: isDark ? 'rgba(15,23,42,0.94)' : 'rgba(255,255,255,0.96)',
+      borderColor: isDark ? '#334155' : '#E2E8F0',
+      textStyle: { color: isDark ? '#F1F5F9' : '#1D2129', fontSize: 12 }
+    },
+    grid: { left: 2, right: 2, top: 8, bottom: 2 },
+    xAxis: { type: 'category', show: false, data: lastSparkPayload.xLabels },
+    yAxis: { type: 'value', show: false },
+    series: [
+      {
+        type: 'line',
+        smooth: themeStyle.value !== 'business',
+        symbol: 'none',
+        data: lastSparkPayload.rawPoints,
+        lineStyle: { color: accent.line, width: 2 },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: accent.areaTop },
+            { offset: 1, color: accent.areaBottom }
+          ])
+        }
+      }
+    ]
+  }, true)
+  sparkInstance.resize()
+}
 
 const activeXDim = computed(() => drilledDim.value || props.card.query?.xDim || '')
 const activeDimLabel = computed(() => getDimLabel(activeXDim.value, modelDims.value))
@@ -352,28 +389,8 @@ async function fetchData() {
             resizeObserver.observe(sparkEl.value)
           }
         }
-        sparkInstance.setOption({
-          tooltip: { trigger: 'axis', confine: true },
-          grid: { left: 2, right: 2, top: 8, bottom: 2 },
-          xAxis: { type: 'category', show: false, data: xLabels },
-          yAxis: { type: 'value', show: false },
-          series: [
-            {
-              type: 'line',
-              smooth: true,
-              symbol: 'none',
-              data: rawPoints,
-              lineStyle: { color: '#165DFF', width: 2 },
-              areaStyle: {
-                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                  { offset: 0, color: 'rgba(22, 93, 255, 0.22)' },
-                  { offset: 1, color: 'rgba(22, 93, 255, 0.01)' }
-                ])
-              }
-            }
-          ]
-        }, true)
-        sparkInstance.resize()
+        lastSparkPayload = { xLabels, rawPoints }
+        applySparkOption()
       }
     } else if (props.card.viewType === 'chart') {
       if (modelDims.value.length === 0) {
@@ -447,7 +464,8 @@ async function fetchData() {
             resizeObserver.observe(chartEl.value)
           }
         }
-        chartInstance.setOption({ color: palette, ...chartOpt }, true)
+        lastRawChartOpt = chartOpt
+        chartInstance.setOption(decorateEChartsOption(chartOpt), true)
         chartInstance.resize()
       }
     } else {
@@ -490,6 +508,18 @@ watch(
   () => [props.refreshTick, props.card.cardId, props.crossFilter?.dimCol, props.crossFilter?.value, props.crossFilter?.sourceCardId],
   () => {
     fetchData()
+  }
+)
+
+watch(
+  () => [themeStyle.value, colorMode.value],
+  () => {
+    if (chartInstance && lastRawChartOpt) {
+      chartInstance.setOption(decorateEChartsOption(lastRawChartOpt), true)
+    }
+    if (sparkInstance && lastSparkPayload) {
+      applySparkOption()
+    }
   }
 )
 

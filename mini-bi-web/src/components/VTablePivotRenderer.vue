@@ -34,6 +34,9 @@
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import * as VTable from '@visactor/vtable'
 import type { DataCell, HeaderCell, OlapTableResult } from '@/api/olap'
+import { getVTableVisualTokens, useTheme } from '@/composables/useTheme'
+
+const { themeStyle, colorMode } = useTheme()
 
 const props = defineProps<{
   tableResult: OlapTableResult
@@ -105,34 +108,36 @@ function buildKpiColumns(
     levels.push(levelNodes)
   }
 
+  const vt = getVTableVisualTokens()
+
   function makeCellStyle(colKey: string, colTitle: string) {
     const isGrowthCol = colTitle.includes('环比') || colTitle.includes('同比') || colTitle.includes('增减')
     const isRankOrShare = colTitle.includes('排名') || colTitle.includes('占比') || colTitle.includes('占总计') || colTitle.includes('占父级')
     return (args: any) => {
       const rec = args.table?.getRecordByCell(args.col, args.row) as FlatRowRecord | undefined
       if (rec?.__rowKind === 'grand') {
-        return { bgColor: '#e8f3ff', fontWeight: 'bold', color: '#1d2129', textAlign: 'right' }
+        return { bgColor: vt.grandBg, fontWeight: 'bold', color: vt.textColor, textAlign: 'right' }
       }
       if (rec?.__rowKind === 'group') {
-        return { bgColor: '#f2f7ff', fontWeight: 'bold', color: '#165dff', textAlign: 'right' }
+        return { bgColor: vt.groupBg, fontWeight: 'bold', color: vt.groupText, textAlign: 'right' }
       }
       if (enableCondFormat.value && rec) {
         const num = parseNumeric(rec[colKey])
         if (isGrowthCol && num !== null && num !== 0) {
           return num > 0
-            ? { bgColor: '#f0fff4', color: '#009a29', fontWeight: 600, textAlign: 'right' }
-            : { bgColor: '#fff1f0', color: '#f53f3f', fontWeight: 600, textAlign: 'right' }
+            ? { bgColor: vt.posBg, color: vt.posColor, fontWeight: 600, textAlign: 'right' }
+            : { bgColor: vt.negBg, color: vt.negColor, fontWeight: 600, textAlign: 'right' }
         }
         if (!isGrowthCol && !isRankOrShare && num !== null && num > 0) {
           const max = colMaxMap[colKey] || 0
           if (max > 0) {
             const ratio = Math.min(1, Math.max(0.08, num / max))
-            const alpha = (0.04 + ratio * 0.18).toFixed(3)
-            return { bgColor: `rgba(22, 93, 255, ${alpha})`, color: '#1d2129', textAlign: 'right' }
+            const alpha = (0.05 + ratio * (vt.isDark ? 0.24 : 0.18)).toFixed(3)
+            return { bgColor: `rgba(${vt.heatRgb}, ${alpha})`, color: vt.textColor, textAlign: 'right' }
           }
         }
       }
-      return { textAlign: 'right', color: '#1d2129' }
+      return { bgColor: vt.bgColor, textAlign: 'right', color: vt.textColor }
     }
   }
 
@@ -283,11 +288,12 @@ function renderVTable() {
     }
   }
 
+  const vt = getVTableVisualTokens()
   const rowHeaderStyle = (args: any) => {
     const rec = args.table?.getRecordByCell(args.col, args.row) as FlatRowRecord | undefined
-    if (rec?.__rowKind === 'grand') return { bgColor: '#e8f3ff', fontWeight: 'bold', color: '#1d2129' }
-    if (rec?.__rowKind === 'group') return { bgColor: '#f2f7ff', fontWeight: 'bold', color: '#165dff' }
-    return { bgColor: '#fafbfc', fontWeight: 500, color: '#1d2129' }
+    if (rec?.__rowKind === 'grand') return { bgColor: vt.grandBg, fontWeight: 'bold', color: vt.textColor }
+    if (rec?.__rowKind === 'group') return { bgColor: vt.groupBg, fontWeight: 'bold', color: vt.groupText }
+    return { bgColor: vt.rowHeaderBg, fontWeight: 500, color: vt.textColor }
   }
 
   const isTree = displayMode.value === 'tree'
@@ -326,27 +332,30 @@ function renderVTable() {
     records,
     frozenColCount: isTree ? 1 : rowLevel,
     columnResizeMode: 'all',
-    defaultRowHeight: 36,
-    defaultHeaderRowHeight: 34,
+    defaultRowHeight: vt.rowHeight,
+    defaultHeaderRowHeight: vt.headerRowHeight,
     hierarchyIndent: 18,
     hierarchyExpandLevel: stressMode.value ? 1 : 2,
     hover: { highlightMode: 'cross' },
     keyboardOptions: { copySelected: true },
     theme: VTable.themes.DEFAULT.extends({
+      underlayBackgroundColor: vt.bgColor,
       defaultStyle: {
         fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif',
-        fontSize: 13,
-        borderColor: '#e5e6eb'
+        fontSize: vt.fontSize,
+        bgColor: vt.bgColor,
+        color: vt.textColor,
+        borderColor: vt.borderColor
       },
       headerStyle: {
-        bgColor: '#f7f8fa',
-        color: '#1d2129',
-        fontSize: 13,
+        bgColor: vt.headerBg,
+        color: vt.textColor,
+        fontSize: vt.fontSize,
         fontWeight: 600,
-        borderColor: '#e5e6eb'
+        borderColor: vt.borderColor
       },
-      frameStyle: { borderColor: '#e5e6eb', borderLineWidth: 1 },
-      selectionStyle: { cellBorderColor: '#165dff', cellBgColor: 'rgba(22, 93, 255, 0.08)' }
+      frameStyle: { borderColor: vt.borderColor, borderLineWidth: 1 },
+      selectionStyle: { cellBorderColor: vt.selectionBorder, cellBgColor: vt.selectionBg }
     })
   }
 
@@ -370,7 +379,7 @@ function renderVTable() {
 }
 
 watch(
-  () => [props.tableResult, displayMode.value, enableCondFormat.value, stressMode.value],
+  () => [props.tableResult, displayMode.value, enableCondFormat.value, stressMode.value, themeStyle.value, colorMode.value],
   async () => {
     await nextTick()
     renderVTable()

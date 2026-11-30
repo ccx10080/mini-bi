@@ -1,16 +1,140 @@
-:root {
-  --mini-bg: #f3f6fb;
-  --mini-topbar-bg: rgba(237, 244, 255, 0.92);
+/* =========================================================
+ * Mini BI 双视觉主题 Token 体系
+ *  - data-theme="modern"   现代极简（毛玻璃顶栏、14px 大圆角、柔和阴影、靛蓝/天青）
+ *  - data-theme="business" 经典商务（深海蓝顶栏、5px 锐利边框、3px 皇家蓝标题条、高密度报表）
+ *  - data-mode="light" | "dark" 浅色 / 深色模式全量兼容
+ * ========================================================= */
+
+:root,
+:root[data-theme='modern'] {
+  --mini-bg: #f4f6fc;
+  --mini-surface-subtle: #f8fafd;
+  --mini-topbar-bg: rgba(244, 247, 255, 0.84);
+  --mini-topbar-border: #dde5f7;
+  --mini-topbar-text: #1d2129;
+  --mini-topbar-nav: #4e5969;
+  --mini-topbar-nav-hover-bg: rgba(79, 70, 229, 0.08);
+  --mini-topbar-nav-active-bg: #ffffff;
+  --mini-topbar-nav-active-text: #4f46e5;
+  --mini-logo-accent: #4f46e5;
+
   --mini-card-bg: #ffffff;
-  --mini-border: #e5e8ef;
-  --mini-primary: #165dff;
-  --mini-primary-soft: #e8f3ff;
-  --mini-metric: #009a29;
-  --mini-metric-soft: #e8ffea;
+  --mini-border: #e5e8f0;
+  --mini-radius: 14px;
+  --mini-primary: #4f46e5;
+  --mini-primary-soft: #eef2ff;
+  --mini-metric: #059669;
+  --mini-metric-soft: #ecfdf5;
   --mini-text: #1d2129;
-  --mini-muted: #86909c;
-  --mini-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.04);
-  --mini-shadow-md: 0 6px 18px rgba(22, 93, 255, 0.08);
+  --mini-muted: #6b7280;
+  --mini-shadow-sm: 0 2px 10px rgba(79, 70, 229, 0.045);
+  --mini-shadow-md: 0 10px 26px rgba(79, 70, 229, 0.09);
+
+  --mini-table-cell-pad: 7px 11px;
+  --mini-table-font: 13px;
+  --mini-table-header-bg: #f7f8fb;
+  --mini-table-row-hdr-bg: #fafbfd;
+  --mini-table-border: #e6e9f2;
+  --mini-sum-bg: #eef2ff;
+  --mini-group-sum-bg: #f5f7ff;
+  --mini-card-action-opacity: 0.25;
+}
+
+/* 经典商务（Business）浅色 */
+:root[data-theme='business'] {
+  --mini-bg: #eef2f6;
+  --mini-surface-subtle: #f4f7fa;
+  --mini-topbar-bg: #0f2942;
+  --mini-topbar-border: #0a1d30;
+  --mini-topbar-text: #ffffff;
+  --mini-topbar-nav: rgba(255, 255, 255, 0.8);
+  --mini-topbar-nav-hover-bg: rgba(255, 255, 255, 0.12);
+  --mini-topbar-nav-active-bg: #1d4ed8;
+  --mini-topbar-nav-active-text: #ffffff;
+  --mini-logo-accent: #60a5fa;
+
+  --mini-card-bg: #ffffff;
+  --mini-border: #cbd5e1;
+  --mini-radius: 5px;
+  --mini-primary: #1d4ed8;
+  --mini-primary-soft: #dbeafe;
+  --mini-metric: #047857;
+  --mini-metric-soft: #d1fae5;
+  --mini-text: #0f172a;
+  --mini-muted: #64748b;
+  --mini-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --mini-shadow-md: 0 3px 10px rgba(15, 23, 42, 0.1);
+
+  --mini-table-cell-pad: 5px 8px;
+  --mini-table-font: 12px;
+  --mini-table-header-bg: #edf2f7;
+  --mini-table-row-hdr-bg: #f8fafc;
+  --mini-table-border: #cbd5e1;
+  --mini-sum-bg: #dbeafe;
+  --mini-group-sum-bg: #eff6ff;
+  --mini-card-action-opacity: 1;
+}
+
+/* 现代极简（Modern）深色 */
+:root[data-theme='modern'][data-mode='dark'] {
+  --mini-bg: #0b1120;
+  --mini-surface-subtle: #111b2e;
+  --mini-topbar-bg: rgba(15, 23, 42, 0.86);
+  --mini-topbar-border: #1e293b;
+  --mini-topbar-text: #f1f5f9;
+  --mini-topbar-nav: #94a3b8;
+  --mini-topbar-nav-hover-bg: rgba(99, 102, 241, 0.16);
+  --mini-topbar-nav-active-bg: rgba(99, 102, 241, 0.24);
+  --mini-topbar-nav-active-text: #a5b4fc;
+  --mini-logo-accent: #818cf8;
+
+  --mini-card-bg: #151e31;
+  --mini-border: #24324a;
+  --mini-primary: #6366f1;
+  --mini-primary-soft: rgba(99, 102, 241, 0.18);
+  --mini-metric: #34d399;
+  --mini-metric-soft: rgba(16, 185, 129, 0.16);
+  --mini-text: #e2e8f0;
+  --mini-muted: #94a3b8;
+  --mini-shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.28);
+  --mini-shadow-md: 0 12px 28px rgba(0, 0, 0, 0.42);
+
+  --mini-table-header-bg: #1b273d;
+  --mini-table-row-hdr-bg: #172236;
+  --mini-table-border: #2a3a54;
+  --mini-sum-bg: rgba(99, 102, 241, 0.22);
+  --mini-group-sum-bg: rgba(99, 102, 241, 0.12);
+}
+
+/* 经典商务（Business）深色 */
+:root[data-theme='business'][data-mode='dark'] {
+  --mini-bg: #0a121e;
+  --mini-surface-subtle: #101c2d;
+  --mini-topbar-bg: #081829;
+  --mini-topbar-border: #1b314d;
+  --mini-topbar-text: #f8fafc;
+  --mini-topbar-nav: #cbd5e1;
+  --mini-topbar-nav-hover-bg: rgba(59, 130, 246, 0.18);
+  --mini-topbar-nav-active-bg: #1d4ed8;
+  --mini-topbar-nav-active-text: #ffffff;
+  --mini-logo-accent: #60a5fa;
+
+  --mini-card-bg: #111c2d;
+  --mini-border: #263954;
+  --mini-primary: #3b82f6;
+  --mini-primary-soft: rgba(59, 130, 246, 0.2);
+  --mini-metric: #34d399;
+  --mini-metric-soft: rgba(16, 185, 129, 0.16);
+  --mini-text: #e2e8f0;
+  --mini-muted: #94a3b8;
+  --mini-shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.35);
+  --mini-shadow-md: 0 6px 16px rgba(0, 0, 0, 0.48);
+
+  --mini-table-header-bg: #17273e;
+  --mini-table-row-hdr-bg: #142236;
+  --mini-table-border: #2b3f5c;
+  --mini-sum-bg: rgba(59, 130, 246, 0.24);
+  --mini-group-sum-bg: rgba(59, 130, 246, 0.14);
 }
 
 * {
@@ -27,6 +151,7 @@ body,
   color: var(--mini-text);
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .tabular-nums {
@@ -36,8 +161,124 @@ body,
 .mini-card {
   background: var(--mini-card-bg);
   border: 1px solid var(--mini-border);
-  border-radius: 10px;
+  border-radius: var(--mini-radius);
   box-shadow: var(--mini-shadow-sm);
+  transition: background-color 0.2s ease, border-color 0.2s ease, border-radius 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* 经典商务风格：卡片标题左侧 3px 皇家蓝强调条 */
+:root[data-theme='business'] .card-title,
+:root[data-theme='business'] .section-title,
+:root[data-theme='business'] .wb-section-title {
+  border-left: 3px solid var(--mini-primary);
+  padding-left: 8px;
+  line-height: 1.25;
+}
+
+/* 现代极简风格：卡片操作按钮悬停渐进披露；经典商务常驻显式 */
+.grid-card-actions {
+  opacity: var(--mini-card-action-opacity, 1);
+  transition: opacity 0.16s ease;
+}
+
+.grid-card:hover .grid-card-actions,
+.grid-card.is-editing .grid-card-actions {
+  opacity: 1;
+}
+
+/* 表格网格密度与明暗模式统一适配 */
+.mini-olap-table th,
+.mini-olap-table td,
+.olap-table th,
+.olap-table td {
+  border-color: var(--mini-table-border) !important;
+  padding: var(--mini-table-cell-pad) !important;
+  font-size: var(--mini-table-font) !important;
+  color: var(--mini-text);
+}
+
+.mini-olap-table th,
+.olap-table th {
+  background: var(--mini-table-header-bg) !important;
+}
+
+.mini-olap-table td.row-hdr,
+.olap-table td.row-hdr {
+  background: var(--mini-table-row-hdr-bg) !important;
+}
+
+.mini-olap-table td.sum-cell,
+.olap-table td.sum-cell {
+  background: var(--mini-sum-bg) !important;
+}
+
+.mini-olap-table td.group-sum-cell,
+.olap-table td.group-sum-cell {
+  background: var(--mini-group-sum-bg) !important;
+}
+
+/* 深色模式下对局部浅色容器的统一适配 */
+:root[data-mode='dark'] .shelf-row,
+:root[data-mode='dark'] .quick-calc-bar,
+:root[data-mode='dark'] .drawer-report-item,
+:root[data-mode='dark'] .detail-bar,
+:root[data-mode='dark'] .asset-card {
+  background: var(--mini-surface-subtle) !important;
+  border-color: var(--mini-border) !important;
+  color: var(--mini-text);
+}
+
+:root[data-mode='dark'] .dim-item,
+:root[data-mode='dark'] .metric-item {
+  background: var(--mini-surface-subtle) !important;
+  color: var(--mini-text) !important;
+}
+
+:root[data-mode='dark'] .quick-calc-pill,
+:root[data-mode='dark'] .mini-act {
+  background: var(--mini-card-bg) !important;
+  border-color: var(--mini-border) !important;
+  color: var(--mini-text) !important;
+}
+
+:root[data-mode='dark'] .quick-calc-pill.is-on {
+  background: var(--mini-primary) !important;
+  border-color: var(--mini-primary) !important;
+  color: #ffffff !important;
+}
+
+:root[data-mode='dark'] .kpi-big-num,
+:root[data-mode='dark'] .dr-name,
+:root[data-mode='dark'] .card-title,
+:root[data-mode='dark'] .crumb-cur {
+  color: var(--mini-text) !important;
+}
+
+:root[data-mode='dark'] .coord-pill {
+  background: #1e293b !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-mode='dark'] .cross-banner,
+:root[data-mode='dark'] .drill-bar {
+  background: var(--mini-primary-soft) !important;
+  border-color: var(--mini-primary) !important;
+  color: #93c5fd !important;
+}
+
+:root[data-mode='dark'] .chart-ctx-menu {
+  background: #151e31 !important;
+  border-color: #2a3a54 !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-mode='dark'] .ctx-val {
+  color: #f1f5f9 !important;
+}
+
+:root[data-mode='dark'] .ctx-hdr,
+:root[data-mode='dark'] .ctx-sub-group {
+  border-color: #24324a !important;
 }
 
 /* 精致细滚动条 */
@@ -49,6 +290,10 @@ body,
 ::-webkit-scrollbar-thumb {
   background: #c9cdd4;
   border-radius: 999px;
+}
+
+:root[data-mode='dark'] ::-webkit-scrollbar-thumb {
+  background: #334155;
 }
 
 ::-webkit-scrollbar-thumb:hover {
