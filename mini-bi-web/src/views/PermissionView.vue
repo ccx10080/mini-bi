@@ -1,79 +1,125 @@
 <template>
   <div class="perm-page">
+    <!-- 顶部栏 -->
     <div class="mini-card toolbar">
       <div>
-        <div class="page-title">用户与行级数据权限管理（RBAC + RLS）</div>
-        <div class="page-sub">管理登录账号角色，并为非管理员配置精确到模型维度字段的行级可见范围（修改后即时清空查询缓存生效）</div>
+        <div class="section-title page-title">用户与行级数据权限（RBAC + RLS）</div>
+        <div class="page-sub">管理登录账号角色，并为非管理员配置精确到模型维度字段的行级可见范围（修改后即时清除缓存生效）</div>
       </div>
-      <a-space>
-        <a-button v-if="activeTab === 'users'" type="primary" @click="openUserModal()">+ 新建用户</a-button>
-        <a-button v-else type="primary" @click="openPermModal()">+ 新增行级权限规则</a-button>
+      <a-space wrap size="small">
+        <a-radio-group v-model="activeTab" type="button" size="small">
+          <a-radio value="users">用户账号 ({{ users.length }})</a-radio>
+          <a-radio value="perms">行级权限规则 ({{ permissions.length }})</a-radio>
+        </a-radio-group>
+        <a-button v-if="activeTab === 'users'" size="small" type="primary" @click="openUserModal()">
+          + 新建用户
+        </a-button>
+        <a-button v-else size="small" type="primary" @click="openPermModal()">
+          + 新增 RLS 规则
+        </a-button>
       </a-space>
     </div>
 
-    <div class="mini-card content-card">
-      <a-tabs v-model:active-key="activeTab">
-        <a-tab-pane key="users" title="用户管理">
-          <a-table :columns="userCols" :data="users" :loading="loading" :pagination="false" :bordered="{ cell: true }">
-            <template #role="{ record }">
-              <a-tag :color="roleColor(record.role)" size="small">{{ record.role }}</a-tag>
-            </template>
-            <template #rls="{ record }">
-              <a-tag v-if="record.role === 'ADMIN'" color="green" size="small">全量数据</a-tag>
-              <a-space v-else-if="userPermsMap[record.user_id]?.length" wrap size="mini">
-                <a-tag v-for="p in userPermsMap[record.user_id]" :key="p.perm_id" color="arcoblue" size="small">
-                  {{ p.col_name }} ∈ [{{ p.allowed_values }}]
-                </a-tag>
+    <a-spin :loading="loading" style="width: 100%; display: block; min-height: 220px">
+      <!-- 视图 1：用户账号卡片网格 -->
+      <template v-if="activeTab === 'users'">
+        <div v-if="users.length > 0" class="card-grid">
+          <div v-for="u in users" :key="u.user_id" class="mini-card entity-card">
+            <div class="user-hdr">
+              <div class="user-ident">
+                <span class="u-avatar" :class="u.role.toLowerCase()">{{ u.display_name.slice(0, 1) }}</span>
+                <div>
+                  <div class="u-name">{{ u.display_name }}</div>
+                  <div class="u-acct">@{{ u.username }}</div>
+                </div>
+              </div>
+              <a-space size="mini">
+                <a-tag :color="roleColor(u.role)" size="small">{{ roleLabel(u.role) }}</a-tag>
+                <span class="status-dot" :class="{ disabled: !u.enabled }" :title="u.enabled ? '启用' : '禁用'" />
               </a-space>
-              <span v-else style="font-size: 12px; color: #86909c">未配置限制</span>
-            </template>
-            <template #enabled="{ record }">
-              <a-tag :color="record.enabled ? 'green' : 'gray'" size="small">
-                {{ record.enabled ? '启用' : '禁用' }}
-              </a-tag>
-            </template>
-            <template #actions="{ record }">
-              <a-space>
-                <a-link @click="openUserModal(record)">编辑</a-link>
-                <a-popconfirm
-                  v-if="record.user_id !== 'u_admin'"
-                  content="确认删除该用户及其所有行级权限？"
-                  @ok="handleDeleteUser(record.user_id)"
-                >
-                  <a-link status="danger">删除</a-link>
-                </a-popconfirm>
-              </a-space>
-            </template>
-          </a-table>
-        </a-tab-pane>
+            </div>
 
-        <a-tab-pane key="perms" title="行级数据权限 (RLS)">
-          <a-table :columns="permCols" :data="permissions" :loading="loading" :pagination="false" :bordered="{ cell: true }">
-            <template #user="{ record }">
-              <span>{{ record.display_name || record.user_id }} ({{ record.username || '-' }})</span>
-            </template>
-            <template #col_name="{ record }">
-              <code class="tbl-code">{{ record.col_name }}</code>
-            </template>
-            <template #allowed_values="{ record }">
-              <a-space wrap size="mini">
-                <a-tag v-for="v in splitVals(record.allowed_values)" :key="v" color="arcoblue" size="small">
-                  {{ v }}
-                </a-tag>
-              </a-space>
-            </template>
-            <template #actions="{ record }">
-              <a-space>
-                <a-link @click="openPermModal(record)">编辑</a-link>
-                <a-popconfirm content="确认删除该行级权限规则？" @ok="handleDeletePerm(record.perm_id)">
-                  <a-link status="danger">删除</a-link>
+            <div class="rls-box">
+              <div class="rls-lbl">生效行级权限 (RLS)</div>
+              <div v-if="u.role === 'ADMIN'" class="rls-all">全量数据可见（管理员免约束）</div>
+              <div v-else-if="userPermsMap[u.user_id]?.length" class="rls-tags">
+                <span v-for="p in userPermsMap[u.user_id]" :key="p.perm_id" class="rls-pill">
+                  {{ p.col_name }} ∈ [{{ p.allowed_values }}]
+                </span>
+              </div>
+              <div v-else class="rls-none">未配置限制（默认可见全部模型数据）</div>
+            </div>
+
+            <div class="card-footer">
+              <span class="foot-meta">{{ u.enabled ? '账号已启用' : '账号已禁用' }}</span>
+              <div class="card-actions grid-card-actions">
+                <a-button
+                  v-if="u.role !== 'ADMIN'"
+                  size="mini"
+                  type="outline"
+                  @click="openPermForUser(u.user_id)"
+                >
+                  + 配 RLS
+                </a-button>
+                <a-button size="mini" type="secondary" @click="openUserModal(u)">编辑</a-button>
+                <a-popconfirm
+                  v-if="u.user_id !== 'u_admin'"
+                  content="确认删除该用户及其所有行级权限？"
+                  @ok="handleDeleteUser(u.user_id)"
+                >
+                  <a-button size="mini" status="danger" type="text">删除</a-button>
                 </a-popconfirm>
-              </a-space>
-            </template>
-          </a-table>
-        </a-tab-pane>
-      </a-tabs>
-    </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-else class="mini-card empty-box">
+          <a-empty description="暂无用户账号" />
+        </div>
+      </template>
+
+      <!-- 视图 2：行级权限规则卡片网格 -->
+      <template v-else>
+        <div v-if="permissions.length > 0" class="card-grid">
+          <div v-for="p in permissions" :key="p.perm_id" class="mini-card entity-card">
+            <div class="perm-top">
+              <div class="u-name">{{ p.display_name || p.user_id }}</div>
+              <span class="u-acct">@{{ p.username || '-' }}</span>
+            </div>
+
+            <div class="perm-rule-line">
+              <span class="rule-badge">模型</span>
+              <code class="code-pill">{{ p.dset_id }}</code>
+            </div>
+
+            <div class="perm-rule-line">
+              <span class="rule-badge">字段</span>
+              <code class="code-pill">{{ p.col_name }}</code>
+            </div>
+
+            <div class="rls-box">
+              <div class="rls-lbl">允许访问的值</div>
+              <div class="rls-tags">
+                <span v-for="v in splitVals(p.allowed_values)" :key="v" class="rls-pill">{{ v }}</span>
+              </div>
+            </div>
+
+            <div class="card-footer">
+              <span class="foot-meta">即时生效</span>
+              <div class="card-actions grid-card-actions">
+                <a-button size="mini" type="secondary" @click="openPermModal(p)">编辑</a-button>
+                <a-popconfirm content="确认删除该行级权限规则？" @ok="handleDeletePerm(p.perm_id)">
+                  <a-button size="mini" status="danger" type="text">删除</a-button>
+                </a-popconfirm>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-else class="mini-card empty-box">
+          <a-empty description="暂无行级数据权限规则，点击右上角「+ 新增 RLS 规则」创建" />
+        </div>
+      </template>
+    </a-spin>
 
     <!-- 弹窗：新建 / 编辑用户 -->
     <a-modal
@@ -208,27 +254,16 @@ const userPermsMap = computed(() => {
   return m
 })
 
-const userCols = [
-  { title: '用户名', dataIndex: 'username', width: 130 },
-  { title: '显示名称', dataIndex: 'display_name', width: 140 },
-  { title: '角色', slotName: 'role', width: 100, align: 'center' as const },
-  { title: '生效行级权限 (RLS)', slotName: 'rls' },
-  { title: '状态', slotName: 'enabled', width: 85, align: 'center' as const },
-  { title: '操作', slotName: 'actions', width: 120, align: 'center' as const }
-]
-
-const permCols = [
-  { title: '目标用户', slotName: 'user', width: 210 },
-  { title: '语义模型 ID', dataIndex: 'dset_id', width: 170 },
-  { title: '受控维度字段', slotName: 'col_name', width: 140 },
-  { title: '允许访问值列表', slotName: 'allowed_values' },
-  { title: '操作', slotName: 'actions', width: 130, align: 'center' as const }
-]
-
 function roleColor(role: string) {
   if (role === 'ADMIN') return 'red'
   if (role === 'ANALYST') return 'arcoblue'
   return 'green'
+}
+
+function roleLabel(role: string) {
+  if (role === 'ADMIN') return '管理员'
+  if (role === 'ANALYST') return '分析师'
+  return '只读'
 }
 
 function splitVals(raw: string) {
@@ -292,6 +327,18 @@ async function handleDeleteUser(userId: string) {
   } catch (e: unknown) {
     Message.error((e as Error).message)
   }
+}
+
+async function openPermForUser(userId: string) {
+  Object.assign(permForm, {
+    perm_id: '',
+    user_id: userId,
+    dset_id: models.value[0]?.dset_id || 'dset_sales_demo',
+    col_name: 'region_id',
+    allowed_values: ''
+  })
+  permModalVisible.value = true
+  await onPermModelChange(permForm.dset_id)
 }
 
 async function openPermModal(p?: RowPermissionRecord) {
@@ -359,11 +406,11 @@ onMounted(loadAll)
 .perm-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .toolbar {
-  padding: 16px 20px;
+  padding: 14px 18px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -374,6 +421,7 @@ onMounted(loadAll)
 .page-title {
   font-size: 16px;
   font-weight: 600;
+  color: var(--mini-text);
 }
 
 .page-sub {
@@ -382,14 +430,183 @@ onMounted(loadAll)
   margin-top: 4px;
 }
 
-.content-card {
-  padding: 14px 20px 20px;
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
 }
 
-.tbl-code {
-  background: #f2f5fa;
-  padding: 2px 6px;
+.entity-card {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color 0.16s, box-shadow 0.16s, transform 0.16s;
+}
+
+.entity-card:hover {
+  border-color: var(--mini-primary);
+  box-shadow: var(--mini-shadow-md);
+  transform: translateY(-2px);
+}
+
+.entity-card:hover .grid-card-actions {
+  opacity: 1;
+}
+
+.user-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.user-ident {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.u-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--mini-primary);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.u-avatar.admin {
+  background: #dc2626;
+}
+
+.u-avatar.viewer {
+  background: var(--mini-metric);
+}
+
+.u-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--mini-text);
+}
+
+.u-acct {
+  font-size: 12px;
+  color: var(--mini-muted);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mini-metric);
+  display: inline-block;
+}
+
+.status-dot.disabled {
+  background: #9ca3af;
+}
+
+.rls-box {
+  background: var(--mini-surface-subtle);
+  border: 1px solid var(--mini-border);
+  border-radius: calc(var(--mini-radius) * 0.55);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rls-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mini-muted);
+}
+
+.rls-all {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--mini-metric);
+}
+
+.rls-none {
+  font-size: 12px;
+  color: var(--mini-muted);
+}
+
+.rls-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rls-pill {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: calc(var(--mini-radius) * 0.45);
+  background: var(--mini-primary-soft);
+  color: var(--mini-primary);
+  font-weight: 500;
+}
+
+.perm-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.perm-rule-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.rule-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mini-muted);
+  width: 32px;
+  flex-shrink: 0;
+}
+
+.code-pill {
+  background: var(--mini-surface-subtle);
+  border: 1px solid var(--mini-border);
+  padding: 2px 8px;
   border-radius: 4px;
   font-size: 12px;
+  color: var(--mini-text);
+}
+
+.card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: auto;
+  border-top: 1px dashed var(--mini-border);
+}
+
+.foot-meta {
+  font-size: 12px;
+  color: var(--mini-muted);
+}
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.empty-box {
+  padding: 48px 20px;
 }
 </style>

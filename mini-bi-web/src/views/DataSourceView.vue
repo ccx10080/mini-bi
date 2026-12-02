@@ -1,38 +1,62 @@
 <template>
   <div class="ds-page">
+    <!-- 顶部栏 -->
     <div class="mini-card toolbar">
       <div>
-        <div class="page-title">数据源管理</div>
+        <div class="section-title page-title">数据源管理</div>
         <div class="page-sub">管理内置 DuckDB 分析库（支持直接导入 CSV 自动建表）及外部 JDBC 业务库</div>
       </div>
-      <a-space>
-        <a-button @click="csvModalVisible = true">上传 CSV 入 DuckDB</a-button>
-        <a-button type="primary" @click="dsModalVisible = true">+ 新增外部数据源</a-button>
+      <a-space wrap size="small">
+        <a-button size="small" type="secondary" @click="csvModalVisible = true">上传 CSV 入 DuckDB</a-button>
+        <a-button size="small" type="primary" @click="dsModalVisible = true">+ 新增外部数据源</a-button>
       </a-space>
     </div>
 
-    <div class="mini-card content-card">
-      <a-table :columns="dsColumns" :data="datasources" :pagination="false" :bordered="{ cell: true }" size="medium">
-        <template #ds_type="{ record }">
-          <a-tag :color="record.is_builtin ? 'arcoblue' : 'cyan'">{{ record.ds_type }}</a-tag>
-        </template>
-        <template #status="{ record }">
-          <a-tag color="green" size="small">{{ record.is_builtin ? '内置就绪' : '已配置' }}</a-tag>
-        </template>
-        <template #actions="{ record }">
-          <a-space>
-            <a-link @click="openTablesDrawer(record)">查看物理表</a-link>
-            <a-popconfirm
-              v-if="!record.is_builtin"
-              content="确认删除该外部数据源？"
-              @ok="handleDeleteDs(record.ds_id)"
-            >
-              <a-link status="danger">删除</a-link>
-            </a-popconfirm>
-          </a-space>
-        </template>
-      </a-table>
-    </div>
+    <!-- 数据源卡片网格 -->
+    <a-spin :loading="loading" style="width: 100%; display: block; min-height: 180px">
+      <div v-if="datasources.length > 0" class="ds-grid">
+        <div
+          v-for="ds in datasources"
+          :key="ds.ds_id"
+          class="mini-card ds-card"
+          @click="openTablesDrawer(ds)"
+        >
+          <div class="ds-top">
+            <span class="ds-type-badge" :class="{ builtin: ds.is_builtin }">
+              {{ (ds.ds_type || 'jdbc').toUpperCase() }}
+            </span>
+            <span class="status-pill">
+              <span class="status-dot" />
+              {{ ds.is_builtin ? '内置就绪' : '已配置' }}
+            </span>
+          </div>
+
+          <div class="ds-name">{{ ds.ds_name }}</div>
+
+          <div class="ds-url-box" :title="ds.jdbc_url">
+            {{ ds.jdbc_url }}
+          </div>
+
+          <div class="ds-footer" @click.stop>
+            <span class="ds-id-txt">{{ ds.ds_id }}</span>
+            <div class="ds-actions grid-card-actions">
+              <a-button size="mini" type="primary" @click="openTablesDrawer(ds)">查看物理表</a-button>
+              <a-popconfirm
+                v-if="!ds.is_builtin"
+                content="确认删除该外部数据源？"
+                @ok="handleDeleteDs(ds.ds_id)"
+              >
+                <a-button size="mini" status="danger" type="text">删除</a-button>
+              </a-popconfirm>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-else class="mini-card empty-box">
+        <a-empty description="暂无数据源配置" />
+      </div>
+    </a-spin>
 
     <!-- 弹窗：上传 CSV 自动建表入 DuckDB -->
     <a-modal
@@ -87,19 +111,20 @@
       </a-form>
     </a-modal>
 
-    <!-- 右侧抽屉：流畅查看数据源物理表及一键建模型 -->
+    <!-- 右侧抽屉：查看物理表及一键建模型 -->
     <a-drawer v-model:visible="tablesModalVisible" :title="`物理表列表 — ${activeDs?.ds_name || ''}`" :width="520" :footer="false">
-      <a-list :data="activeTables" size="small">
-        <template #item="{ item }">
-          <a-list-item>
-            <code style="background: #f2f5fa; padding: 2px 6px; border-radius: 4px">{{ item }}</code>
-            <template #actions>
-              <a-link @click="openPreview(item)">预览样本</a-link>
-              <a-link @click="goCreateModelWithTable(item)">基于此表建模型</a-link>
-            </template>
-          </a-list-item>
-        </template>
-      </a-list>
+      <div v-if="activeTables.length === 0" style="padding: 24px 0">
+        <a-empty description="未检测到物理表" />
+      </div>
+      <div v-else class="drawer-table-list">
+        <div v-for="tbl in activeTables" :key="tbl" class="drawer-table-item">
+          <code class="code-pill">{{ tbl }}</code>
+          <a-space size="mini">
+            <a-button size="mini" type="secondary" @click="openPreview(tbl)">预览样本</a-button>
+            <a-button size="mini" type="primary" @click="goCreateModelWithTable(tbl)">基于此表建模型</a-button>
+          </a-space>
+        </div>
+      </div>
     </a-drawer>
 
     <a-modal v-model:visible="previewVisible" :title="`样本数据预览（前 50 行）— ${previewTableName}`" width="880px" :footer="false">
@@ -124,6 +149,7 @@ import {
 } from '@/api/model'
 
 const router = useRouter()
+const loading = ref(false)
 const datasources = ref<DataSourceItem[]>([])
 const csvModalVisible = ref(false)
 const dsModalVisible = ref(false)
@@ -142,20 +168,15 @@ const previewRows = ref<Array<Record<string, unknown>>>([])
 const csvForm = reactive<{ tableName: string; file: File | null }>({ tableName: '', file: null })
 const dsForm = reactive({ ds_name: '', ds_type: 'mysql', jdbc_url: '', username: '', password: '' })
 
-const dsColumns = [
-  { title: '数据源名称', dataIndex: 'ds_name' },
-  { title: '类型', slotName: 'ds_type', width: 110, align: 'center' as const },
-  { title: '连接地址 (JDBC URL)', dataIndex: 'jdbc_url' },
-  { title: '状态', slotName: 'status', width: 100, align: 'center' as const },
-  { title: '操作', slotName: 'actions', width: 180, align: 'center' as const }
-]
-
 async function loadDataSources() {
+  loading.value = true
   try {
     const res = await listDataSources()
     datasources.value = res.datasources
   } catch (e: unknown) {
     Message.error((e as Error).message)
+  } finally {
+    loading.value = false
   }
 }
 
@@ -259,11 +280,11 @@ onMounted(loadDataSources)
 .ds-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .toolbar {
-  padding: 16px 20px;
+  padding: 14px 18px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -274,6 +295,7 @@ onMounted(loadDataSources)
 .page-title {
   font-size: 16px;
   font-weight: 600;
+  color: var(--mini-text);
 }
 
 .page-sub {
@@ -282,7 +304,141 @@ onMounted(loadDataSources)
   margin-top: 4px;
 }
 
-.content-card {
-  padding: 16px 20px;
+.ds-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.ds-card {
+  padding: 16px 18px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.16s, box-shadow 0.16s, transform 0.16s;
+}
+
+.ds-card:hover {
+  border-color: var(--mini-primary);
+  box-shadow: var(--mini-shadow-md);
+  transform: translateY(-2px);
+}
+
+.ds-card:hover .grid-card-actions {
+  opacity: 1;
+}
+
+.ds-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ds-type-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  padding: 2px 8px;
+  border-radius: calc(var(--mini-radius) * 0.5);
+  background: var(--mini-surface-subtle);
+  border: 1px solid var(--mini-border);
+  color: var(--mini-text);
+}
+
+.ds-type-badge.builtin {
+  background: var(--mini-primary-soft);
+  border-color: transparent;
+  color: var(--mini-primary);
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--mini-metric);
+  background: var(--mini-metric-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mini-metric);
+}
+
+.ds-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--mini-text);
+}
+
+.ds-url-box {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--mini-muted);
+  background: var(--mini-surface-subtle);
+  border: 1px solid var(--mini-border);
+  border-radius: calc(var(--mini-radius) * 0.45);
+  padding: 6px 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: auto;
+  border-top: 1px dashed var(--mini-border);
+}
+
+.ds-id-txt {
+  font-size: 11px;
+  color: var(--mini-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.ds-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.drawer-table-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drawer-table-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: calc(var(--mini-radius) * 0.55);
+  background: var(--mini-surface-subtle);
+  border: 1px solid var(--mini-border);
+}
+
+.code-pill {
+  background: var(--mini-card-bg);
+  border: 1px solid var(--mini-border);
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--mini-text);
+}
+
+.empty-box {
+  padding: 48px 20px;
 }
 </style>
