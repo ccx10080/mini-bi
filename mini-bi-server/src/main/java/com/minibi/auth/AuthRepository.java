@@ -186,6 +186,7 @@ public class AuthRepository {
             throw new IllegalArgumentException("默认系统管理员不允许删除");
         }
         jdbcClient.sql("DELETE FROM bi_row_permission WHERE user_id = :id").param("id", userId).update();
+        jdbcClient.sql("DELETE FROM bi_col_permission WHERE user_id = :id").param("id", userId).update();
         jdbcClient.sql("DELETE FROM bi_user WHERE user_id = :id").param("id", userId).update();
         activeUserCache.remove(userId);
         queryCache.invalidateAll();
@@ -272,6 +273,95 @@ public class AuthRepository {
     public void deletePermission(String permId) {
         jdbcClient.sql("DELETE FROM bi_row_permission WHERE perm_id = :id")
                 .param("id", permId)
+                .update();
+        queryCache.invalidateAll();
+    }
+
+    public List<Map<String, Object>> listColPermissions() {
+        return jdbcClient.sql("SELECT c.col_perm_id, c.user_id, u.username, u.display_name, c.dset_id, c.col_names, c.policy, c.updated_at " +
+                "FROM bi_col_permission c LEFT JOIN bi_user u ON c.user_id = u.user_id " +
+                "ORDER BY c.updated_at DESC")
+                .query()
+                .listOfRows();
+    }
+
+    public Map<String, String> getUserColumnPolicies(String userId, String dsetId) {
+        List<Map<String, Object>> rows = jdbcClient.sql(
+                "SELECT col_names, policy FROM bi_col_permission " +
+                        "WHERE user_id = :uid AND (dset_id = :did OR dset_id = '*')")
+                .param("uid", userId)
+                .param("did", dsetId)
+                .query()
+                .listOfRows();
+        Map<String, String> policies = new LinkedHashMap<>();
+        for (Map<String, Object> row : rows) {
+            String rawCols = str(row.get("col_names"));
+            String policy = str(row.get("policy"));
+            if (rawCols == null || rawCols.isEmpty()) continue;
+            String normPolicy = "MASK".equalsIgnoreCase(policy) ? "MASK" : "HIDE";
+            for (String s : rawCols.split("[,，]")) {
+                String col = s.trim();
+                if (col.isEmpty()) continue;
+                String existing = policies.get(col);
+                if (!"HIDE".equals(existing)) {
+                    policies.put(col, normPolicy);
+                }
+            }
+        }
+        return policies;
+    }
+
+    public Map<String, Object> saveColPermission(Map<String, Object> req) {
+        String colPermId = str(req.get("col_perm_id"));
+        String userId = requireNonBlank(str(req.get("user_id")), "请选择目标用户");
+        String dsetId = requireNonBlank(str(req.get("dset_id")), "请选择目标语义模型");
+        String rawCols = requireNonBlank(str(req.get("col_names")), "请至少选择一个受控字段");
+        String policy = str(req.get("policy"));
+        String normPolicy = "MASK".equalsIgnoreCase(policy) ? "MASK" : "HIDE";
+
+        List<String> parsed = new ArrayList<>();
+        for (String s : rawCols.split("[,，]")) {
+            String t = s.trim();
+            if (!t.isEmpty() && !parsed.contains(t)) parsed.add(t);
+        }
+        if (parsed.isEmpty()) {
+            throw new IllegalArgumentException("受控字段列表不能为空");
+        }
+        String normalizedCols = String.join(",", parsed);
+
+        if (colPermId == null || colPermId.isEmpty()) {
+            colPermId = "cperm_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+            jdbcClient.sql("INSERT INTO bi_col_permission(col_perm_id, user_id, dset_id, col_names, policy) " +
+                    "VALUES (:id, :uid, :did, :cols, :pol)")
+                    .param("id", colPermId)
+                    .param("uid", userId)
+                    .param("did", dsetId)
+                    .param("cols", normalizedCols)
+                    .param("pol", normPolicy)
+                    .update();
+        } else {
+            jdbcClient.sql("UPDATE bi_col_permission SET user_id = :uid, dset_id = :did, col_names = :cols, " +
+                    "policy = :pol, updated_at = CURRENT_TIMESTAMP WHERE col_perm_id = :id")
+                    .param("id", colPermId)
+                    .param("uid", userId)
+                    .param("did", dsetId)
+                    .param("cols", normalizedCols)
+                    .param("pol", normPolicy)
+                    .update();
+        }
+        queryCache.invalidateAll();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("col_perm_id", colPermId);
+        out.put("user_id", userId);
+        out.put("dset_id", dsetId);
+        out.put("col_names", normalizedCols);
+        out.put("policy", normPolicy);
+        return out;
+    }
+
+    public void deleteColPermission(String colPermId) {
+        jdbcClient.sql("DELETE FROM bi_col_permission WHERE col_perm_id = :id")
+                .param("id", colPermId)
                 .update();
         queryCache.invalidateAll();
     }

@@ -20,6 +20,17 @@ export interface RowPermissionRecord {
   updated_at?: string
 }
 
+export interface ColPermissionRecord {
+  col_perm_id: string
+  user_id: string
+  username?: string
+  display_name?: string
+  dset_id: string
+  col_names: string
+  policy: 'HIDE' | 'MASK'
+  updated_at?: string
+}
+
 export async function loginApi(username: string, password: string) {
   const res = await apiJson<{ ok: boolean; token: string; user: AuthUserInfo }>('/api/v1/auth/login', {
     method: 'POST',
@@ -66,6 +77,24 @@ export function savePermission(payload: Partial<RowPermissionRecord>) {
 
 export function deletePermission(permId: string) {
   return apiJson<{ ok: boolean; deleted: string }>(`/api/v1/auth/permissions/${encodeURIComponent(permId)}`, {
+    method: 'DELETE'
+  })
+}
+
+export function listColPermissions() {
+  return apiJson<{ ok: boolean; colPermissions: ColPermissionRecord[] }>('/api/v1/auth/col-permissions')
+}
+
+export function saveColPermission(payload: Partial<ColPermissionRecord>) {
+  return apiJson<{ ok: boolean; colPermission: ColPermissionRecord }>('/api/v1/auth/col-permissions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  })
+}
+
+export function deleteColPermission(colPermId: string) {
+  return apiJson<{ ok: boolean; deleted: string }>(`/api/v1/auth/col-permissions/${encodeURIComponent(colPermId)}`, {
     method: 'DELETE'
   })
 }

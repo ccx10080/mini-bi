@@ -73,3 +73,12 @@ CREATE TABLE IF NOT EXISTS bi_row_permission (
     allowed_values VARCHAR(1024) NOT NULL,
     updated_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS bi_col_permission (
+    col_perm_id  VARCHAR(64) PRIMARY KEY,
+    user_id      VARCHAR(64) NOT NULL,
+    dset_id      VARCHAR(64) NOT NULL,
+    col_names    VARCHAR(1024) NOT NULL,
+    policy       VARCHAR(16) NOT NULL DEFAULT 'HIDE',
+    updated_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);

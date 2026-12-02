@@ -86,6 +86,8 @@ public class OlapQueryController {
         try {
             Map<String, Object> model = metaRepository.getModel(modelId);
             DatasetMeta meta = metaRepository.loadDatasetMeta(modelId);
+            Map<String, String> colPolicies = resolveUserColPolicies(modelId);
+            assertColNotHidden(colPolicies, mapLegacyDimKey(colName, model), model);
             String dsId = strOr(model.get("ds_id"), DataSourceRegistry.BUILTIN_DUCKDB_ID);
             DataSource ds = dataSourceRegistry.resolveDataSource(dsId);
             SqlDialect dialect = dataSourceRegistry.resolveDialect(dsId);
@@ -234,6 +236,8 @@ public class OlapQueryController {
                         .append(" = ").append(refAlias).append(".").append(dialect.quote(j.getRefKey()));
             }
 
+            Map<String, String> colPolicies = resolveUserColPolicies(modelId);
+
             List<String> where = new ArrayList<>();
             List<Object> args = new ArrayList<>();
             Set<String> constrainedCols = new HashSet<>();
@@ -241,6 +245,7 @@ public class OlapQueryController {
             for (Map.Entry<String, Object> e : pms.entrySet()) {
                 String col = e.getKey();
                 if (e.getValue() == null || col == null || col.isEmpty()) continue;
+                assertColNotHidden(colPolicies, col, model);
                 meta.validateColumn(master, col);
                 where.add("a0." + dialect.quote(col) + " = ?");
                 args.add(e.getValue().toString());
@@ -264,6 +269,7 @@ public class OlapQueryController {
                 String col = mapLegacyDimKey(e.getKey(), model);
                 List<String> vals = strList(e.getValue());
                 if (col.isEmpty() || vals.isEmpty() || constrainedCols.contains(col)) continue;
+                assertColNotHidden(colPolicies, col, model);
                 meta.validateColumn(master, col);
                 String placeholders = String.join(", ", Collections.nCopies(vals.size(), "?"));
                 where.add("a0." + dialect.quote(col) + " IN (" + placeholders + ")");
@@ -282,9 +288,11 @@ public class OlapQueryController {
                 }
             }
 
+            // 列级权限：显式裁剪 HIDE 字段，绝不通过 SELECT a0.* 泄露敏感列
+            String selectClause = buildVisibleDetailSelect(model, meta, dialect, colPolicies);
             String whereSql = where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where);
             String countSql = "SELECT COUNT(*)" + fromJoin + whereSql;
-            String dataSql = "SELECT a0.*" + fromJoin + whereSql + " LIMIT " + pageSize + " OFFSET " + offset;
+            String dataSql = "SELECT " + selectClause + fromJoin + whereSql + " LIMIT " + pageSize + " OFFSET " + offset;
 
             long total = 0;
             List<String> columns = new ArrayList<>();
@@ -302,10 +310,25 @@ public class OlapQueryController {
                     try (ResultSet drs = dps.executeQuery()) {
                         ResultSetMetaData rmd = drs.getMetaData();
                         int cnt = rmd.getColumnCount();
-                        for (int i = 1; i <= cnt; i++) columns.add(rmd.getColumnLabel(i));
+                        List<Integer> visibleIdx = new ArrayList<>();
+                        for (int i = 1; i <= cnt; i++) {
+                            String colLabel = rmd.getColumnLabel(i);
+                            if (!"HIDE".equals(colPolicies.get(colLabel))) {
+                                columns.add(colLabel);
+                                visibleIdx.add(i);
+                            }
+                        }
                         while (drs.next()) {
-                            Map<String, Object> r = new LinkedHashMap<>(cnt);
-                            for (int i = 1; i <= cnt; i++) r.put(columns.get(i - 1), drs.getObject(i));
+                            Map<String, Object> r = new LinkedHashMap<>(visibleIdx.size());
+                            for (int idx = 0; idx < visibleIdx.size(); idx++) {
+                                String colLabel = columns.get(idx);
+                                Object rawVal = drs.getObject(visibleIdx.get(idx));
+                                if ("MASK".equals(colPolicies.get(colLabel))) {
+                                    r.put(colLabel, maskSensitiveValue(rawVal));
+                                } else {
+                                    r.put(colLabel, rawVal);
+                                }
+                            }
                             rows.add(r);
                         }
                     }
@@ -318,6 +341,7 @@ public class OlapQueryController {
                     if (o instanceof Map) {
                         Map<?, ?> f = (Map<?, ?>) o;
                         String cn = strOr(f.get("colName"), "");
+                        if ("HIDE".equals(colPolicies.get(cn))) continue;
                         String lb = strOr(f.get("label"), cn);
                         if (!cn.isEmpty()) columnLabels.put(cn, lb.isEmpty() ? cn : lb);
                     }
@@ -422,6 +446,7 @@ public class OlapQueryController {
                 ? (Map<String, Object>) req.get("dimSorts") : Collections.emptyMap();
         Integer topN = toIntObj(req.get("topN"));
 
+        Map<String, String> colPolicies = resolveUserColPolicies(modelId);
         Set<String> axisCols = new HashSet<>();
         boolean hasTimeAxis = false;
 
@@ -429,6 +454,7 @@ public class OlapQueryController {
         List<DimSpec> rows = new ArrayList<>();
         for (int i = 0; i < rowKeys.size(); i++) {
             DimSpec dim = buildDimFromModel(rowKeys.get(i), model, startMonth, endMonth, dimFilters, dimSorts);
+            assertColNotHidden(colPolicies, dim.getColName(), model);
             if (i == 0 && subtotal) {
                 dim.setSubtotal(true);
                 dim.setSubtotalAggre(subtotalAggre);
@@ -446,6 +472,7 @@ public class OlapQueryController {
         List<DimSpec> cols = new ArrayList<>();
         for (String colKey : strList(req.get("cols"))) {
             String mapped = mapLegacyDimKey(colKey, model);
+            assertColNotHidden(colPolicies, mapped, model);
             if (!axisCols.contains(mapped)) {
                 DimSpec dim = buildDimFromModel(colKey, model, startMonth, endMonth, dimFilters, dimSorts);
                 cols.add(dim);
@@ -454,15 +481,22 @@ public class OlapQueryController {
             }
         }
 
+        for (Map.Entry<String, Object> fe : dimFilters.entrySet()) {
+            if (!strList(fe.getValue()).isEmpty()) {
+                assertColNotHidden(colPolicies, mapLegacyDimKey(fe.getKey(), model), model);
+            }
+        }
+
         List<String> computes = strList(req.get("computes"));
         List<KpiSpec> kpis = new ArrayList<>();
         for (String kpiKey : strList(req.get("kpis"))) {
             KpiSpec kpi = buildKpiFromModel(kpiKey, model);
+            assertColNotHidden(colPolicies, kpi.getColName(), model);
             kpi.setComputes(computes);
             kpis.add(kpi);
         }
         if (kpis.isEmpty()) {
-            KpiSpec fallback = firstMetricFromModel(model);
+            KpiSpec fallback = firstMetricFromModel(model, colPolicies);
             if (fallback != null) {
                 fallback.setComputes(computes);
                 kpis.add(fallback);
@@ -481,6 +515,7 @@ public class OlapQueryController {
     private OlapChartQuery buildDynamicChartQuery(Map<String, Object> req, String modelId, Map<String, Object> model) {
         OlapChartQuery cq = new OlapChartQuery();
         cq.setChartType(ChartType.fromString(strOr(req.get("chartType"), "line")));
+        Map<String, String> colPolicies = resolveUserColPolicies(modelId);
 
         String startMonth = strOr(req.get("startMonth"), "");
         String endMonth = strOr(req.get("endMonth"), "");
@@ -490,23 +525,34 @@ public class OlapQueryController {
         String sKey = strOr(req.get("seriesDim"), "");
         String kpiKey = strOr(req.get("kpi"), "");
 
+        for (Map.Entry<String, Object> fe : dimFilters.entrySet()) {
+            if (!strList(fe.getValue()).isEmpty()) {
+                assertColNotHidden(colPolicies, mapLegacyDimKey(fe.getKey(), model), model);
+            }
+        }
+
         Set<String> axisCols = new HashSet<>();
         boolean hasTimeAxis = false;
 
         if (!xKey.isEmpty()) {
             DimSpec xDim = buildDimFromModel(xKey, model, startMonth, endMonth, dimFilters, Collections.emptyMap());
+            assertColNotHidden(colPolicies, xDim.getColName(), model);
             cq.setXDim(xDim);
             axisCols.add(xDim.getColName());
             if (xDim.isTimeDim()) hasTimeAxis = true;
         }
         if (!sKey.isEmpty() && !"none".equals(sKey) && !sKey.equals(xKey)) {
             DimSpec sDim = buildDimFromModel(sKey, model, startMonth, endMonth, dimFilters, Collections.emptyMap());
+            assertColNotHidden(colPolicies, sDim.getColName(), model);
             cq.setSeriesDim(sDim);
             axisCols.add(sDim.getColName());
             if (sDim.isTimeDim()) hasTimeAxis = true;
         }
 
-        KpiSpec kpi = !kpiKey.isEmpty() ? buildKpiFromModel(kpiKey, model) : firstMetricFromModel(model);
+        KpiSpec kpi = !kpiKey.isEmpty() ? buildKpiFromModel(kpiKey, model) : firstMetricFromModel(model, colPolicies);
+        if (kpi != null) {
+            assertColNotHidden(colPolicies, kpi.getColName(), model);
+        }
         cq.setKpi(kpi);
         cq.setParams(buildGlobalFilterParams(model, startMonth, endMonth, dimFilters, axisCols, hasTimeAxis));
         cq.setRowPermissions(resolveRealRowPermissions(modelId, model));
@@ -654,14 +700,68 @@ public class OlapQueryController {
         return null;
     }
 
+    private Map<String, String> resolveUserColPolicies(String modelId) {
+        AuthUser user = AuthContext.get();
+        if (user == null || user.isAdmin()) {
+            return Collections.emptyMap();
+        }
+        return authRepository.getUserColumnPolicies(user.userId(), modelId);
+    }
+
+    private void assertColNotHidden(Map<String, String> colPolicies, String colName, Map<String, Object> model) {
+        if (colName == null || colName.isEmpty() || colPolicies.isEmpty()) return;
+        if ("HIDE".equals(colPolicies.get(colName))) {
+            Map<String, Object> field = findField(model, colName);
+            String label = field != null ? strOr(field.get("label"), colName) : colName;
+            throw new IllegalArgumentException("无权访问受限字段: " + label + " (" + colName + ")");
+        }
+    }
+
+    private String buildVisibleDetailSelect(Map<String, Object> model, DatasetMeta meta, SqlDialect dialect, Map<String, String> colPolicies) {
+        if (colPolicies.isEmpty() || !(model.get("fields") instanceof List)) {
+            return "a0.*";
+        }
+        String master = meta.getMasterTable();
+        List<String> visibleCols = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Object o : (List<?>) model.get("fields")) {
+            if (o instanceof Map<?, ?> f) {
+                String cn = strOr(f.get("colName"), "");
+                String tn = strOr(f.get("tableName"), master);
+                if (cn.isEmpty() || !seen.add(cn) || "HIDE".equals(colPolicies.get(cn))) continue;
+                if (tn.isEmpty() || master.equals(tn)) {
+                    meta.validateColumn(master, cn);
+                    visibleCols.add("a0." + dialect.quote(cn));
+                }
+            }
+        }
+        if (visibleCols.isEmpty()) {
+            throw new IllegalArgumentException("当前账号在该模型下没有可查看的明细字段");
+        }
+        return String.join(", ", visibleCols);
+    }
+
+    private static Object maskSensitiveValue(Object raw) {
+        if (raw == null) return null;
+        if (raw instanceof Number) return "***";
+        String s = raw.toString().trim();
+        if (s.isEmpty()) return "";
+        if (s.length() <= 1) return "*";
+        if (s.length() == 2) return s.charAt(0) + "*";
+        if (s.length() <= 6) return s.charAt(0) + "***" + s.charAt(s.length() - 1);
+        return s.substring(0, 3) + "****" + s.substring(s.length() - 2);
+    }
+
     @SuppressWarnings("unchecked")
-    private KpiSpec firstMetricFromModel(Map<String, Object> model) {
+    private KpiSpec firstMetricFromModel(Map<String, Object> model, Map<String, String> colPolicies) {
         if (!(model.get("fields") instanceof List)) return null;
         for (Object o : (List<?>) model.get("fields")) {
             if (o instanceof Map) {
                 Map<String, Object> f = (Map<String, Object>) o;
-                if ("metric".equals(f.get("semanticType")) && !Boolean.FALSE.equals(f.get("enabled"))) {
-                    return buildKpiFromModel(strOr(f.get("colName"), ""), model);
+                String colName = strOr(f.get("colName"), "");
+                if ("metric".equals(f.get("semanticType")) && !Boolean.FALSE.equals(f.get("enabled"))
+                        && !"HIDE".equals(colPolicies.get(colName))) {
+                    return buildKpiFromModel(colName, model);
                 }
             }
         }

@@ -56,7 +56,9 @@ public class AuthFilter extends OncePerRequestFilter {
             boolean isWrite = "POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method);
 
             // 1. 权限管理接口仅限 ADMIN
-            if ((path.startsWith("/api/v1/auth/users") || path.startsWith("/api/v1/auth/permissions")) && !user.isAdmin()) {
+            if ((path.startsWith("/api/v1/auth/users")
+                    || path.startsWith("/api/v1/auth/permissions")
+                    || path.startsWith("/api/v1/auth/col-permissions")) && !user.isAdmin()) {
                 writeJsonError(resp, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN", "仅系统管理员可访问权限管理");
                 return;
             }

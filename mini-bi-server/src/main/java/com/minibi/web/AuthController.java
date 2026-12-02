@@ -111,6 +111,30 @@ public class AuthController {
         }
     }
 
+    @GetMapping("/col-permissions")
+    public Map<String, Object> listColPermissions() {
+        return ok("colPermissions", authRepository.listColPermissions());
+    }
+
+    @PostMapping("/col-permissions")
+    public Map<String, Object> saveColPermission(@RequestBody Map<String, Object> req) {
+        try {
+            return ok("colPermission", authRepository.saveColPermission(req));
+        } catch (Exception e) {
+            return fail(e.getMessage());
+        }
+    }
+
+    @DeleteMapping("/col-permissions/{colPermId}")
+    public Map<String, Object> deleteColPermission(@PathVariable("colPermId") String colPermId) {
+        try {
+            authRepository.deleteColPermission(colPermId);
+            return ok("deleted", colPermId);
+        } catch (Exception e) {
+            return fail(e.getMessage());
+        }
+    }
+
     private static Map<String, Object> ok(String key, Object value) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("ok", true);
