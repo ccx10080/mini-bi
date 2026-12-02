@@ -1260,8 +1260,8 @@ onUnmounted(() => {
 .field-panel {
   padding: 14px;
   position: sticky;
-  top: 72px;
-  max-height: calc(100vh - 96px);
+  top: 16px;
+  max-height: calc(100vh - 32px);
   overflow-y: auto;
 }
 
